@@ -65,10 +65,10 @@ Displayed when connected to the live Node/Express + MongoDB server (`?api=http:/
 - **Section 1 — Mode Switcher Tablist:** Toggle between `Sign in` and `Create account`.
 - **Section 2 — Credentials & Role Registration Form:**
   - **Sign In Mode:** Email + Password.
-  - **Create Account Mode:** Full Name, Role selector (`Parent`, `Behavior therapist`, `Speech therapist`, `Occupational therapist`, `Remedial teacher`, `Classroom teacher`, `Supervisor`, `Administrator`), Email, Password (8+ characters), and **Role-Specific Invite Code**:
+  - **Create Account Mode:** Full Name, Role selector (`Parent`, `Behavior therapist`, `Speech therapist`, `Occupational therapist`, `Remedial teacher`, `Classroom teacher`, `Supervisor`), Email, Password (8+ characters), and **Role-Specific Invite Code**:
     - *Parent:* 8-character **Child Family Invite Code** (links parent to that specific child).
     - *Clinical/School Staff:* **Organization Staff Invite Code** (`staffCode`).
-    - *Administrator:* **Administrator Secret Code** (`ADMIN_INVITE_CODE`).
+  - Administrator accounts use **Sign in** after provisioning by the server operator or organisation administrator.
 - **Section 3 — Server URL & Offline Demo Fallback:**
   - Expandable `Server address` input and `Try the offline demo` link.
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, getToken } from '../api/client';
 import type { RoleType } from '../types';
+import { pendingChanges, readOutbox, withQueued, writeOutbox, type PendingCol } from './outbox';
 
 /** One shared collection mirrored to the server. */
 export interface SyncCol {
@@ -15,6 +16,9 @@ export interface OutMessage {
   id: string;
   childId: string;
   payload: Record<string, unknown>;
+  /** The chat and the message as shown, so an unsent message can be put back after a reload. */
+  contactId: string;
+  item: unknown;
 }
 
 export interface RemoteMessage {
@@ -34,6 +38,10 @@ interface Options {
   onRemoteMessages: (msgs: RemoteMessage[], first: boolean) => void;
   onUnauthorized: () => void;
   onOnline: (online: boolean) => void;
+  /** Put messages that were still waiting when the app closed back into their chats. */
+  restoreMessages: (msgs: OutMessage[]) => void;
+  /** The device could not keep unsent changes. */
+  onStorageError: () => void;
 }
 
 interface SyncRecord {
@@ -48,6 +56,8 @@ const POLL_MS = 4000;
 const PARENT_WRITES = new Set(['homeTasks', 'messages', 'medicalRecords', 'readMarks']);
 /** Written (and deleted) by the parent only: staff devices only ever read them. */
 const PARENT_ONLY = new Set(['medicalRecords']);
+/** A refusal (403/400/413...) will never succeed. A timeout, rate limit or expired sign-in can. */
+const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status);
 
 export function useServerSync(opts: Options) {
   const latest = useRef(opts);
@@ -74,6 +84,57 @@ export function useServerSync(opts: Options) {
     return m;
   };
 
+  const restored = useRef(false);
+  const holdSave = useRef(false);
+  const storageWarned = useRef(false);
+
+  /** Write down whatever the server does not have yet. */
+  const saveOutbox = () => {
+    const o = latest.current;
+    if (!o.enabled || !o.userId || !restored.current) return;
+    const staff = o.role !== 'parent';
+    const cols: PendingCol[] = o.cols.map((c) => ({
+      col: c.col,
+      items: c.items,
+      rid: c.rid,
+      canPut: staff ? !PARENT_ONLY.has(c.col) : PARENT_WRITES.has(c.col),
+      canDelete: staff ? !PARENT_ONLY.has(c.col) : PARENT_ONLY.has(c.col),
+    }));
+    const ok = writeOutbox(o.userId, pendingChanges(cols, mapFor, seenFor, o.messages));
+    if (!ok && !storageWarned.current) {
+      storageWarned.current = true;
+      o.onStorageError();
+    }
+  };
+
+  // Must stay above the other effects: bring back unsent changes before anything is saved or sent.
+  useEffect(() => {
+    if (!opts.enabled || !opts.userId || restored.current) return;
+    restored.current = true;
+    const queued = readOutbox<OutMessage>(opts.userId);
+    if (!queued) return;
+    for (const spec of opts.cols) {
+      if (queued.puts.some((p) => p.col === spec.col)) spec.apply((prev) => withQueued(prev, spec.col, spec.rid, queued.puts));
+    }
+    for (const d of queued.deletes) {
+      mapFor(d.col).set(d.rid, '');
+      seenFor(d.col).add(d.rid);
+    }
+    if (queued.messages.length) opts.restoreMessages(queued.messages);
+    // The restored records are not in state until the next render: do not overwrite the queue before then.
+    holdSave.current = queued.puts.length + queued.messages.length > 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts.enabled, opts.userId]);
+
+  useEffect(() => {
+    if (holdSave.current) {
+      holdSave.current = false;
+      return;
+    }
+    saveOutbox();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts.enabled, opts.messages, ...opts.cols.map((c) => c.items)]);
+
   const pushAll = async () => {
     const o = latest.current;
     const staff = o.role !== 'parent';
@@ -97,7 +158,7 @@ export function useServerSync(opts: Options) {
           known.set(rid, json);
         } catch (e) {
           // A refusal (403/400/413) will never succeed: stop retrying it. Network errors are retried next tick.
-          if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401) known.set(rid, json);
+          if (refused(e)) known.set(rid, json);
           else throw e;
         }
       }
@@ -107,7 +168,7 @@ export function useServerSync(opts: Options) {
           try {
             await api(`/api/records/${spec.col}/${encodeURIComponent(rid)}`, { method: 'DELETE', token });
           } catch (e) {
-            if (!(e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401)) throw e;
+            if (!refused(e)) throw e;
           }
           known.delete(rid);
           seenIds.delete(rid);
@@ -122,7 +183,7 @@ export function useServerSync(opts: Options) {
         await api(`/api/records/messages/${encodeURIComponent(m.id)}`, { method: 'PUT', token, body: { childId: m.childId, data: m.payload } });
         msgKnown.set(m.id, '1');
       } catch (e) {
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401) msgKnown.set(m.id, '1');
+        if (refused(e)) msgKnown.set(m.id, '1');
         else throw e;
       }
     }
@@ -190,10 +251,12 @@ export function useServerSync(opts: Options) {
       await pull();
       latest.current.onOnline(true);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) latest.current.onUnauthorized();
+      // A request sent just before this device changed its password carries the old session: not a sign-out.
+      if (e instanceof ApiError && e.status === 401) { if (getToken() === o.token) latest.current.onUnauthorized(); }
       else latest.current.onOnline(false);
     } finally {
       running.current = false;
+      saveOutbox(); // drop what has just been sent
       // A change arrived mid-cycle: run again after React has rendered the new state.
       if (again.current) setTimeout(cycle, 400);
     }

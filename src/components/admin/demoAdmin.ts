@@ -1,4 +1,4 @@
-import type { OrgSettings, PublicOrg, SettingsReply, AdminApi, AdminAuditEvent, AdminCenter, AdminChild, AdminInvoice, AdminUser, CenterType, InvoiceStatus, InvoiceTotals } from '../../api/client';
+import type { OrgSettings, PublicOrg, SettingsReply, AdminApi, AdminAuditEvent, AdminCenter, AdminChild, AdminInvoice, AdminUser, InvoiceStatus, InvoiceTotals } from '../../api/client';
 
 /**
  * The offline demo's stand-in for the administrator endpoints. Same shape as the real API, so every
@@ -78,6 +78,7 @@ const syncScope = (db: Db) => {
   for (const u of db.users) {
     if (u.role === 'admin') continue;
     if (u.scope === 'center' && u.centerId) u.childIds = db.kids.filter((k) => k.centerId === u.centerId && !k.archived).map((k) => k.id);
+    if (u.scope === 'all') u.childIds = db.kids.filter((k) => !k.archived).map((k) => k.id);
   }
 };
 const mutate = <T,>(fn: (db: Db) => T): Promise<T> => {
@@ -91,7 +92,7 @@ const notifyChanged = () => { try { window.dispatchEvent(new Event(DEMO_ADMIN_EV
 export const demoRoster = () => { const db = load(); return { kids: db.kids, users: db.users }; };
 
 const rows = <T,>(f: (db: Db) => T) => ok(f(load()));
-const seatsUsed = (db: Db) => db.users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && !u.disabled).length;
+const seatsUsed = (db: Db) => db.users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && !u.disabled && !u.pending).length;
 const reply = (db: Db): SettingsReply => ({ settings: db.settings, seatsUsed: seatsUsed(db), canEdit: true });
 
 /** What the rest of the demo app needs to know about the organisation. */
@@ -134,7 +135,7 @@ export const demoAdminApi: AdminApi = {
     if (b.role !== 'parent' && centerId) for (const id of childIds) { const k = db.kids.find((x) => x.id === id); if (k?.centerId && k.centerId !== centerId) fail('Staff can only be linked to children of their own centre. Transfer the child first.'); }
     const scope = b.role === 'parent' || b.role === 'admin' ? 'assigned' : b.scope ?? 'assigned';
     if (scope === 'center' && !centerId) fail('Centre-wide visibility needs a centre.');
-    const u = user(`u-${++db.n}`, b.name.trim(), b.email.trim().toLowerCase(), b.role, b.title ?? '', centerId, b.role === 'admin' ? [] : childIds, { scope, phone: b.phone ?? '' });
+    const u = user(`u-${++db.n}`, b.name.trim(), b.email.trim().toLowerCase(), b.role, b.title ?? '', centerId, b.role === 'admin' ? [] : childIds, { scope, phone: b.phone ?? '', specialty: b.specialty, registrationNumber: b.registrationNumber, registrationAuthority: b.registrationAuthority });
     db.users.push(u);
     stamp(db, 'admin.create_account', { role: b.role });
     return u;
@@ -144,7 +145,11 @@ export const demoAdminApi: AdminApi = {
     if (b.name !== undefined) { if (b.name.trim().length < 2) fail('Enter a name (at least 2 letters).'); u.name = b.name.trim(); }
     if (b.title !== undefined) u.title = b.title.trim();
     if (b.phone !== undefined) u.phone = b.phone.trim();
+    if (b.specialty !== undefined) u.specialty = b.specialty;
+    if (b.registrationNumber !== undefined) u.registrationNumber = b.registrationNumber;
+    if (b.registrationAuthority !== undefined) u.registrationAuthority = b.registrationAuthority;
     if (b.password !== undefined && b.password.length < 8) fail('The password must be at least 8 characters.');
+    if (b.password !== undefined && id !== 'demo-admin') u.mustChangePassword = true;
     if (b.disabled !== undefined) { if (id === 'demo-admin' && b.disabled) fail('You cannot switch off your own account.'); if (!b.disabled && u.disabled && u.role !== 'parent' && u.role !== 'admin' && seatsUsed(db) >= db.settings.plan.seats) fail('All licence seats are in use. Add seats under Billing first.'); u.disabled = b.disabled; }
     if (b.role !== undefined && b.role !== u.role) {
       if (id === 'demo-admin') fail('You cannot change your own role.');
@@ -155,7 +160,7 @@ export const demoAdminApi: AdminApi = {
       u.centerId = b.centerId;
       if (u.role !== 'admin') {
         u.childIds = u.childIds.filter((cid) => { const k = db.kids.find((x) => x.id === cid); return !b.centerId || !k?.centerId || k.centerId === b.centerId; });
-        if (!b.centerId) u.scope = 'assigned';
+        if (!b.centerId || u.scope === 'all') u.scope = 'assigned';
       }
     }
     if (b.scope !== undefined) { if (b.scope === 'center' && !u.centerId) fail('Centre-wide visibility needs a centre.'); u.scope = b.scope; }
@@ -164,9 +169,15 @@ export const demoAdminApi: AdminApi = {
       if (u.role !== 'parent' && u.centerId) for (const cid of b.childIds) { const k = db.kids.find((x) => x.id === cid); if (k?.centerId && k.centerId !== u.centerId) fail('Staff can only be linked to children of their own centre. Transfer the child first.'); }
       u.childIds = [...new Set(b.childIds)];
     }
+    if (b.approved) {
+      if (!u.pending) fail('This account is not waiting for approval.');
+      if (seatsUsed(db) >= db.settings.plan.seats) fail('All licence seats are in use. Add seats under Billing first.');
+      u.pending = false;
+    }
     stamp(db, 'admin.update_account', { targetName: u.name, ...(b.password !== undefined ? { passwordReset: true } : {}) });
     return u;
   }),
+  sendStaffSetup: async () => fail('Setup email requires a live server.'),
   deleteUser: (id) => mutate((db) => {
     const u = db.users.find((x) => x.id === id) ?? fail('Account not found.');
     if (id === 'demo-admin') fail('You cannot remove your own account.');
@@ -177,7 +188,7 @@ export const demoAdminApi: AdminApi = {
   children: () => rows((db) => db.kids),
   createChild: (b) => mutate((db) => {
     if (b.name.trim().length < 2) fail('Enter the child’s name.');
-    const k: AdminChild = { id: `child-${++db.n}`, name: b.name.trim(), inviteCode: code(), centerId: b.centerId ?? null, archived: false };
+    const k: AdminChild = { ...b, id: `child-${++db.n}`, name: b.name.trim(), inviteCode: code(), centerId: b.centerId ?? null, archived: false };
     db.kids.push(k);
     stamp(db, 'admin.create_child', { childId: k.id });
     return k;
@@ -185,6 +196,9 @@ export const demoAdminApi: AdminApi = {
   patchChild: (id, b) => mutate((db) => {
     const k = db.kids.find((x) => x.id === id) ?? fail('Child not found.');
     if (b.name !== undefined) { if (b.name.trim().length < 2) fail('Enter the child’s name.'); k.name = b.name.trim(); }
+    if (b.preferredName !== undefined) k.preferredName = b.preferredName;
+    if (b.dateOfBirth !== undefined) k.dateOfBirth = b.dateOfBirth;
+    if (b.enrolmentDate !== undefined) k.enrolmentDate = b.enrolmentDate;
     if (b.centerId !== undefined && b.centerId !== k.centerId) {
       k.centerId = b.centerId;
       for (const u of db.users) if (u.role !== 'parent' && u.role !== 'admin' && u.centerId && u.centerId !== b.centerId) u.childIds = u.childIds.filter((x) => x !== id);
@@ -203,7 +217,7 @@ export const demoAdminApi: AdminApi = {
     }
     for (const u of db.users) {
       if (u.role === 'parent' || u.role === 'admin') continue;
-      if (u.scope === 'center' && u.centerId && u.centerId === k.centerId) continue;
+      if (u.scope === 'all' || (u.scope === 'center' && u.centerId && u.centerId === k.centerId)) continue;
       const has = u.childIds.includes(id), want = userIds.includes(u.id);
       if (want && !has) u.childIds.push(id);
       if (!want && has) u.childIds = u.childIds.filter((x) => x !== id);
@@ -220,19 +234,21 @@ export const demoAdminApi: AdminApi = {
   centers: () => rows((db) => db.centers),
   createCenter: (b) => mutate((db) => {
     if (b.name.trim().length < 2) fail('Give the centre a name and choose its type.');
-    const c: AdminCenter = { id: `center-${++db.n}`, name: b.name.trim(), type: b.type as CenterType, archived: false };
+    const c: AdminCenter = { ...b, id: `center-${++db.n}`, name: b.name.trim(), archived: false };
     db.centers.push(c);
     stamp(db, 'admin.create_center', { centerId: c.id });
     return c;
   }),
   patchCenter: (id, b) => mutate((db) => {
     const c = db.centers.find((x) => x.id === id) ?? fail('Centre not found.');
-    if (b.name !== undefined) { if (b.name.trim().length < 2) fail('Give the centre a name.'); c.name = b.name.trim(); }
-    if (b.type !== undefined) c.type = b.type;
-    if (b.archived !== undefined) {
-      if (b.archived && (db.kids.some((k) => k.centerId === id && !k.archived) || db.users.some((u) => u.centerId === id && !u.disabled && u.role !== 'admin'))) fail('Move or switch off this centre’s active children and staff first.');
-      c.archived = b.archived;
+    const { name, type, archived, ...details } = b;
+    if (name !== undefined) { if (name.trim().length < 2) fail('Give the centre a name.'); c.name = name.trim(); }
+    if (type !== undefined) c.type = type;
+    if (archived !== undefined) {
+      if (archived && (db.kids.some((k) => k.centerId === id && !k.archived) || db.users.some((u) => u.centerId === id && !u.disabled))) fail('Move or switch off this centre’s active children, staff and Centre Admins first.');
+      c.archived = archived;
     }
+    Object.assign(c, details);
     stamp(db, 'admin.update_center', { centerId: id });
     return c;
   }),

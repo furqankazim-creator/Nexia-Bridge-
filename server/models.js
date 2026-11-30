@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
+export const FIRST_OWNER_ID = '000000000000000000000001';
+
 export const ROLES = ['parent', 'behavior', 'speech', 'ot', 'remedial', 'teacher', 'supervisor', 'admin'];
 export const STAFF_ROLES = ROLES.filter((r) => r !== 'parent');
 
@@ -9,9 +11,19 @@ const userSchema = new Schema(
   {
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     name: { type: String, required: true, trim: true, maxlength: 80 },
+    setupOrganisationName: { type: String, trim: true, maxlength: 80 },
     passwordHash: { type: String, required: true },
+    mustChangePassword: { type: Boolean, default: false },
     role: { type: String, enum: ROLES, required: true },
     childIds: { type: [String], default: [] },
+    // Staff who register themselves wait until an administrator approves them. Accounts made before this existed are approved.
+    pending: { type: Boolean, default: false },
+    // False only while a new registration has not entered the code sent to its address.
+    emailVerified: { type: Boolean, default: true },
+    // Emailed codes waiting to be entered, by purpose (see codes.js).
+    codes: { type: Schema.Types.Mixed },
+    // Raised on every password change; sessions carrying an older number are refused.
+    tokenVersion: { type: Number, default: 0 },
     // An administrator can switch an account off: it can no longer sign in or use an existing session.
     disabled: { type: Boolean, default: false },
     // The centre a staff member works in. For an administrator it is the admin's own scope:
@@ -19,9 +31,14 @@ const userSchema = new Schema(
     // Shown on the person's own profile, set by the administrator.
     title: { type: String, default: '', maxlength: 80 },
     phone: { type: String, default: '', maxlength: 30 },
+    specialty: { type: String, trim: true, maxlength: 100 },
+    registrationNumber: { type: String, trim: true, maxlength: 60 },
+    registrationAuthority: { type: String, trim: true, maxlength: 100 },
     centerId: { type: String, default: null },
     // Visibility: 'assigned' = only the children an administrator linked; 'center' = every child in the centre.
-    scope: { type: String, enum: ['assigned', 'center'], default: 'assigned' },
+    scope: { type: String, enum: ['assigned', 'center', 'all'], default: 'assigned' }, // 'all': a supervisor without a centre who oversees every child
+    // The person's own bell list. Kept on the account, so deleting the account removes it.
+    notifications: { type: [Schema.Types.Mixed], default: [] },
   },
   { timestamps: true }
 );
@@ -29,6 +46,9 @@ const userSchema = new Schema(
 const childSchema = new Schema({
   _id: { type: String }, // e.g. "child-lama": matches the id used by the app
   name: { type: String, required: true },
+  preferredName: { type: String, trim: true, maxlength: 80 },
+  dateOfBirth: { type: String },
+  enrolmentDate: { type: String },
   inviteCode: { type: String, required: true, unique: true }, // parents enter this to join their child
   centerId: { type: String, default: null },
   archived: { type: Boolean, default: false }, // closed case: read-only, hidden from the clinical team
@@ -41,6 +61,12 @@ const centerSchema = new Schema(
     _id: { type: String },
     name: { type: String, required: true, trim: true, maxlength: 80 },
     type: { type: String, enum: CENTER_TYPES, required: true },
+    city: { type: String, trim: true, maxlength: 80 },
+    address: { type: String, trim: true, maxlength: 240 },
+    contactRole: { type: String, enum: ['manager', 'supervisor'] },
+    contactName: { type: String, trim: true, maxlength: 80 },
+    contactEmail: { type: String, trim: true, maxlength: 160 },
+    contactPhone: { type: String, trim: true, maxlength: 40 },
     archived: { type: Boolean, default: false },
   },
   { timestamps: true }
@@ -80,6 +106,8 @@ const recordSchema = new Schema({
   updatedAt: { type: Date, default: Date.now },
 });
 recordSchema.index({ col: 1, rid: 1 }, { unique: true });
+// The sync query: this person's children, changes after a number.
+recordSchema.index({ childId: 1, seq: 1 });
 
 /** Append-only trail of who did what (no clinical content is stored here). */
 const auditSchema = new Schema({
@@ -116,4 +144,4 @@ export const Invoice = mongoose.models.Invoice || mongoose.model('Invoice', invo
 export const MedicalFile = mongoose.models.MedicalFile || mongoose.model('MedicalFile', medicalFileSchema);
 export const Counter = mongoose.models.Counter || mongoose.model('Counter', counterSchema);
 
-export const nextSeq = async () => (await Counter.findOneAndUpdate({ _id: 'seq' }, { $inc: { n: 1 } }, { upsert: true, new: true })).n;
+export const nextSeq = async (session) => (await Counter.findOneAndUpdate({ _id: 'seq' }, { $inc: { n: 1 } }, { upsert: true, returnDocument: 'after', session })).n;

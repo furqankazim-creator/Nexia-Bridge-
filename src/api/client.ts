@@ -46,10 +46,51 @@ const fromQuery = () => {
 };
 fromQuery();
 
-export const getApiUrl = (): string => clean(safe.get(URL_KEY) || (import.meta.env.VITE_API_URL as string | undefined) || '');
-export const setApiUrl = (u: string) => (u.trim() ? safe.set(URL_KEY, clean(u)) : safe.del(URL_KEY));
+export const getDefaultApiUrl = (): string => clean(import.meta.env?.VITE_API_URL || '');
+export const getApiUrl = (): string => safe.get(URL_KEY) || getDefaultApiUrl();
+export const setApiUrl = (u: string) => {
+  const url = clean(u);
+  if (url && url !== getDefaultApiUrl()) safe.set(URL_KEY, url);
+  else safe.del(URL_KEY);
+};
 /** Server mode is only offered when a server address exists; otherwise the app runs as the local demo. */
 export const serverConfigured = (): boolean => !!getApiUrl();
+
+/**
+ * A network address like 192.168.x.x changes when the router hands out a new one. When the app runs on the same
+ * computer as the server, the server is still there as "localhost": this returns that address, otherwise null.
+ */
+export const localAlternative = (url: string, pageOrigin: string): string | null => {
+  if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(pageOrigin)) return null;
+  const m = url.match(/^(https?:\/\/)(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?=[:/]|$)(.*)$/);
+  return m ? `${m[1]}localhost${m[2]}` : null;
+};
+
+const answers = (url: string) => fetch(`${url}/api/health`, { signal: AbortSignal.timeout(3000) }).then((response) => response.ok, () => false);
+const checked = new Map<string, Promise<string>>();
+
+/**
+ * Only for a network address used on this computer: check it before sending anything, because a dead address can
+ * hang for minutes. If it does not answer and localhost does, use and remember localhost.
+ */
+const reachableBase = (base: string): Promise<string> => {
+  const local = localAlternative(base, typeof window === 'undefined' ? '' : window.origin);
+  if (!local) return Promise.resolve(base);
+  let found = checked.get(base);
+  if (!found) {
+    found = answers(base).then(async (ok) => {
+      if (ok) return base;
+      if (await answers(local)) {
+        setApiUrl(local);
+        return local;
+      }
+      checked.delete(base); // neither answered: try again next time
+      return base;
+    });
+    checked.set(base, found);
+  }
+  return found;
+};
 
 export const getToken = () => safe.get(TOKEN_KEY);
 export const setToken = (t: string | null) => (t ? safe.set(TOKEN_KEY, t) : safe.del(TOKEN_KEY));
@@ -62,7 +103,7 @@ export interface AuthUser {
   childIds: string[];
   /** Administrators: the centre they are limited to (none = whole organisation). */
   centerId?: string | null;
-  scope?: 'assigned' | 'center';
+  scope?: 'assigned' | 'center' | 'all';
   title?: string;
   phone?: string;
   centerName?: string | null;
@@ -71,15 +112,16 @@ export interface AuthUser {
 export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; token?: string | null; baseUrl?: string } = {}): Promise<T> {
   const base = clean(opts.baseUrl ?? getApiUrl());
   if (!base) throw new ApiError(0, 'No server address is set.');
+  const target = await reachableBase(base);
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, {
+    res = await fetch(`${target}${path}`, {
       method: opts.method ?? 'GET',
       headers: { 'content-type': 'application/json', ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     });
   } catch {
-    throw new ApiError(0, `Can't reach the server at ${base}. Check the address and your connection.`);
+    throw new ApiError(0, `Can't reach the server at ${target}. Check that it is running and your connection.`);
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (json as { error?: string }).error || `Request failed (${res.status}).`);
@@ -89,12 +131,24 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
 /* ---------- Administrator endpoints ---------- */
 
 export type CenterType = 'special_education' | 'speech_therapy' | 'clinic';
-export type StaffScope = 'assigned' | 'center';
+export type StaffScope = 'assigned' | 'center' | 'all';
 export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'void';
 
-export interface AdminUser { id: string; name: string; email: string; role: AuthUser['role']; childIds: string[]; disabled?: boolean; centerId: string | null; scope: StaffScope; title?: string; phone?: string }
-export interface AdminChild { id: string; name: string; inviteCode: string; centerId: string | null; archived: boolean }
-export interface AdminCenter { id: string; name: string; type: CenterType; archived: boolean }
+export interface StaffProfile { specialty?: string; registrationNumber?: string; registrationAuthority?: string }
+export interface AdminUser extends StaffProfile { id: string; name: string; email: string; role: AuthUser['role']; childIds: string[]; disabled?: boolean; centerId: string | null; scope: StaffScope; title?: string; phone?: string; pending?: boolean; mustChangePassword?: boolean }
+export interface ChildProfile { preferredName?: string; dateOfBirth?: string; enrolmentDate?: string }
+export interface AdminChild extends ChildProfile { id: string; name: string; inviteCode: string; centerId: string | null; archived: boolean }
+export interface CenterDetails {
+  city?: string;
+  address?: string;
+  contactRole?: 'manager' | 'supervisor';
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+}
+type CenterInput = CenterDetails & { name: string; type: CenterType };
+type CenterPatch = Partial<CenterInput> & { archived?: boolean };
+export interface AdminCenter extends CenterInput { id: string; archived: boolean }
 export interface AdminInvoice { id: string; number: string; centerId: string | null; childId: string | null; description: string; amount: number; currency: string; status: InvoiceStatus; dueDate: string | null; issuedAt: string | null; paidAt: string | null; createdAt: string }
 export interface InvoiceTotals { draft: number; outstanding: number; paid: number }
 export interface AdminAuditEvent { id: string; at: string; userName: string | null; role: string | null; action: string; details?: Record<string, unknown> }
@@ -107,7 +161,7 @@ export interface OrgSettings {
   policy: { requireGoalApproval: boolean; parentMessaging: boolean; integrityMin: number; ioaMin: number; observationDays: number; stalledDays: number };
   staffCode: string | null;
 }
-export interface SettingsReply { settings: OrgSettings; seatsUsed: number; canEdit: boolean }
+export interface SettingsReply { settings: OrgSettings; seatsUsed: number; canEdit: boolean; staffSetupEmail?: boolean }
 export interface SettingsPatch { name?: string; plan?: Partial<OrgPlan>; access?: Partial<OrgSettings['access']>; policy?: Partial<OrgSettings['policy']> }
 /** What every signed-in person may know about the organisation. */
 export interface PublicOrg { name: string; requireGoalApproval: boolean; parentMessaging: boolean; integrityMin?: number; ioaMin?: number; observationDays?: number; stalledDays?: number }
@@ -117,17 +171,18 @@ export interface AdminApi {
   patchSettings(b: SettingsPatch): Promise<SettingsReply>;
   rotateStaffCode(): Promise<{ staffCode: string }>;
   users(): Promise<AdminUser[]>;
-  createUser(b: { name: string; email: string; password: string; role: AuthUser['role']; title?: string; phone?: string; centerId?: string | null; scope?: StaffScope; childIds?: string[] }): Promise<AdminUser>;
-  patchUser(id: string, b: { name?: string; title?: string; phone?: string; password?: string; role?: AuthUser['role']; centerId?: string | null; scope?: StaffScope; childIds?: string[]; disabled?: boolean }): Promise<AdminUser>;
+  createUser(b: StaffProfile & { name: string; email: string; password: string; role: AuthUser['role']; title?: string; phone?: string; centerId?: string | null; scope?: StaffScope; childIds?: string[]; requirePasswordChange?: boolean }): Promise<AdminUser>;
+  patchUser(id: string, b: StaffProfile & { name?: string; title?: string; phone?: string; password?: string; role?: AuthUser['role']; centerId?: string | null; scope?: StaffScope; childIds?: string[]; disabled?: boolean; approved?: true }): Promise<AdminUser>;
+  sendStaffSetup(id: string): Promise<{ ok: true }>;
   deleteUser(id: string): Promise<{ ok: true }>;
   children(): Promise<AdminChild[]>;
-  createChild(b: { name: string; centerId?: string | null }): Promise<AdminChild>;
-  patchChild(id: string, b: { name?: string; centerId?: string | null; archived?: boolean }): Promise<AdminChild>;
+  createChild(b: ChildProfile & { name: string; centerId?: string | null }): Promise<AdminChild>;
+  patchChild(id: string, b: ChildProfile & { name?: string; centerId?: string | null; archived?: boolean }): Promise<AdminChild>;
   setTeam(id: string, userIds: string[]): Promise<{ ok: true }>;
   regenerateCode(id: string): Promise<AdminChild>;
   centers(): Promise<AdminCenter[]>;
-  createCenter(b: { name: string; type: CenterType }): Promise<AdminCenter>;
-  patchCenter(id: string, b: { name?: string; type?: CenterType; archived?: boolean }): Promise<AdminCenter>;
+  createCenter(b: CenterInput): Promise<AdminCenter>;
+  patchCenter(id: string, b: CenterPatch): Promise<AdminCenter>;
   invoices(): Promise<{ invoices: AdminInvoice[]; totals: InvoiceTotals }>;
   createInvoice(b: { description: string; amount: number; centerId?: string | null; childId?: string | null; dueDate?: string | null }): Promise<AdminInvoice>;
   patchInvoice(id: string, b: { status?: InvoiceStatus; description?: string; amount?: number; dueDate?: string | null }): Promise<AdminInvoice>;
@@ -142,17 +197,18 @@ export const adminApi: AdminApi = {
   patchSettings: (b) => admin<SettingsReply>('/settings', 'PATCH', b),
   rotateStaffCode: () => admin<{ staffCode: string }>('/settings/staff-code', 'POST'),
   users: () => admin<{ users: AdminUser[] }>('/users').then((r) => r.users),
-  createUser: (b: { name: string; email: string; password: string; role: AuthUser['role']; title?: string; phone?: string; centerId?: string | null; scope?: StaffScope; childIds?: string[] }) => admin<{ user: AdminUser }>('/users', 'POST', b).then((r) => r.user),
-  patchUser: (id: string, b: { name?: string; title?: string; phone?: string; password?: string; role?: AuthUser['role']; centerId?: string | null; scope?: StaffScope; childIds?: string[]; disabled?: boolean }) => admin<{ user: AdminUser }>(`/users/${id}`, 'PATCH', b).then((r) => r.user),
+  createUser: (b: StaffProfile & { name: string; email: string; password: string; role: AuthUser['role']; title?: string; phone?: string; centerId?: string | null; scope?: StaffScope; childIds?: string[]; requirePasswordChange?: boolean }) => admin<{ user: AdminUser }>('/users', 'POST', b).then((r) => r.user),
+  patchUser: (id: string, b: StaffProfile & { name?: string; title?: string; phone?: string; password?: string; role?: AuthUser['role']; centerId?: string | null; scope?: StaffScope; childIds?: string[]; disabled?: boolean; approved?: true }) => admin<{ user: AdminUser }>(`/users/${id}`, 'PATCH', b).then((r) => r.user),
+  sendStaffSetup: (id: string) => admin<{ ok: true }>(`/users/${id}/setup-email`, 'POST'),
   deleteUser: (id: string) => admin<{ ok: true }>(`/users/${id}`, 'DELETE'),
   children: () => admin<{ children: AdminChild[] }>('/children').then((r) => r.children),
-  createChild: (b: { name: string; centerId?: string | null }) => admin<{ child: AdminChild }>('/children', 'POST', b).then((r) => r.child),
-  patchChild: (id: string, b: { name?: string; centerId?: string | null; archived?: boolean }) => admin<{ child: AdminChild }>(`/children/${id}`, 'PATCH', b).then((r) => r.child),
+  createChild: (b: ChildProfile & { name: string; centerId?: string | null }) => admin<{ child: AdminChild }>('/children', 'POST', b).then((r) => r.child),
+  patchChild: (id: string, b: ChildProfile & { name?: string; centerId?: string | null; archived?: boolean }) => admin<{ child: AdminChild }>(`/children/${id}`, 'PATCH', b).then((r) => r.child),
   setTeam: (id: string, userIds: string[]) => admin<{ ok: true }>(`/children/${id}/staff`, 'PUT', { userIds }),
   regenerateCode: (id: string) => admin<{ child: AdminChild }>(`/children/${id}/regenerate-code`, 'POST').then((r) => r.child),
   centers: () => admin<{ centers: AdminCenter[] }>('/centers').then((r) => r.centers),
-  createCenter: (b: { name: string; type: CenterType }) => admin<{ center: AdminCenter }>('/centers', 'POST', b).then((r) => r.center),
-  patchCenter: (id: string, b: { name?: string; type?: CenterType; archived?: boolean }) => admin<{ center: AdminCenter }>(`/centers/${id}`, 'PATCH', b).then((r) => r.center),
+  createCenter: (b: CenterInput) => admin<{ center: AdminCenter }>('/centers', 'POST', b).then((r) => r.center),
+  patchCenter: (id: string, b: CenterPatch) => admin<{ center: AdminCenter }>(`/centers/${id}`, 'PATCH', b).then((r) => r.center),
   invoices: () => admin<{ invoices: AdminInvoice[]; totals: InvoiceTotals }>('/invoices'),
   createInvoice: (b: { description: string; amount: number; centerId?: string | null; childId?: string | null; dueDate?: string | null }) => admin<{ invoice: AdminInvoice }>('/invoices', 'POST', b).then((r) => r.invoice),
   patchInvoice: (id: string, b: { status?: InvoiceStatus; description?: string; amount?: number; dueDate?: string | null }) => admin<{ invoice: AdminInvoice }>(`/invoices/${id}`, 'PATCH', b).then((r) => r.invoice),

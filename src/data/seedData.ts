@@ -1,4 +1,4 @@
-import { Child, ConsentGrant, Target, AuditEvent, MessageItem, ChatContact, AppNotification } from '../types';
+import { Child, Target, AuditEvent, MessageItem, ChatContact, AppNotification } from '../types';
 
 export const INITIAL_CHILDREN: Child[] = [
   {
@@ -119,99 +119,6 @@ export const INITIAL_CHILDREN: Child[] = [
         ]
       }
     }
-  }
-];
-
-export const INITIAL_CONSENT_GRANTS: ConsentGrant[] = [
-  {
-    id: 'grant-1',
-    childId: 'child-lama',
-    professionalId: 'prof-behavior',
-    professionalName: 'Dr. Maya Lin',
-    role: 'behavior',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
-    domains: {
-      communication: true,
-      math: true,
-      fineMotor: true,
-      dressing: true,
-      attention: true,
-      clinicalNotes: true,
-    },
-    expiryDate: '2027-10-31',
-    lastViewed: 'Today at 2:15 PM'
-  },
-  {
-    id: 'grant-2',
-    childId: 'child-lama',
-    professionalId: 'prof-speech',
-    professionalName: 'Elena Vance',
-    role: 'speech',
-    avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=100&auto=format&fit=crop&q=80',
-    domains: {
-      communication: true,
-      math: false,
-      fineMotor: false,
-      dressing: false,
-      attention: true,
-      clinicalNotes: true,
-    },
-    expiryDate: '2027-10-31',
-    lastViewed: 'Today at 11:30 AM'
-  },
-  {
-    id: 'grant-3',
-    childId: 'child-lama',
-    professionalId: 'prof-ot',
-    professionalName: 'Marcus Reed',
-    role: 'ot',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-    domains: {
-      communication: false,
-      math: false,
-      fineMotor: true,
-      dressing: true,
-      attention: true,
-      clinicalNotes: true,
-    },
-    expiryDate: '2027-08-15',
-    lastViewed: 'Yesterday at 3:45 PM'
-  },
-  {
-    id: 'grant-4',
-    childId: 'child-lama',
-    professionalId: 'prof-teacher',
-    professionalName: 'Emma Watson',
-    role: 'teacher',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&auto=format&fit=crop&q=80',
-    domains: {
-      communication: true,
-      math: true,
-      fineMotor: true,
-      dressing: false,
-      attention: true,
-      clinicalNotes: false, // Classroom teacher sees simplified progress, not raw ABA notes
-    },
-    expiryDate: '2027-06-30',
-    lastViewed: 'Today at 9:00 AM'
-  },
-  {
-    id: 'grant-5',
-    childId: 'child-lama',
-    professionalId: 'prof-remedial',
-    professionalName: 'James Chen',
-    role: 'remedial',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-    domains: {
-      communication: true,
-      math: true,
-      fineMotor: false,
-      dressing: false,
-      attention: true,
-      clinicalNotes: true,
-    },
-    expiryDate: '2027-09-01',
-    lastViewed: '2 days ago'
   }
 ];
 

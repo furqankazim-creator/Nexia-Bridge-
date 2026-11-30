@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ApprovedTemplates } from './ApprovedTemplates';
 import { ChevronDown, Copy, Send, Timer, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SessionPlanner } from '../therapy/SessionPlanner';
@@ -150,7 +151,7 @@ interface Props {
 export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraReportSections = [], extraObjectiveLines = [], todayTop, decisionOverride, extraSummary, onSessionSaved }) => {
   const {
     activeChild, activeTab, setActiveTab, language, targets, saveSession, savedSessions, getSessionPlan, saveSessionPlan,
-    showNotification, triggerConfetti, childrenList, setSelectedChildId, currentUserName, addTarget, updateTarget, deleteTarget,
+    showNotification, triggerConfetti, childrenList, setSelectedChildId, currentUserName, addTarget, updateTarget, deleteTarget, isServerMode,
   } = useApp();
   const cfg = CONFIG[role];
   const isAr = language === 'ar';
@@ -187,7 +188,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     () => childSessions.filter((x) => x.targetId === goal?.id && primaryPercent(x.summary) !== null && !x.notes.startsWith('[SOAP NOTE]')).sort((a, b) => a.savedAt.localeCompare(b.savedAt)).map((x) => primaryPercent(x.summary) as number),
     [childSessions, goal?.id]
   );
-  const ds = useBehaviorDatasheet(history, role);
+  const ds = useBehaviorDatasheet(history, role, { sample: !isServerMode, scopeKey: activeChild.id });
   const summary = { ...ds.buildSummary(plan), ...(extraSummary ? extraSummary() : {}) };
 
   // SOAP notes start empty: nothing is pre-written about a child.
@@ -196,6 +197,14 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
   const [soapA, setSoapA] = useState('');
   const [soapP, setSoapP] = useState('');
   const [drafting, setDrafting] = useState(false);
+  const [noteChild, setNoteChild] = useState(activeChild.id);
+  if (noteChild !== activeChild.id) {
+    setNoteChild(activeChild.id);
+    setSoapS('');
+    setSoapO('');
+    setSoapA('');
+    setSoapP('');
+  }
 
   const reportText = therapyReportText({
     heading: cfg.reportHeading, goalsHeading: cfg.goalsHeading, childName: activeChild.name, age: activeChild.age,
@@ -385,6 +394,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
       <button type="button" onClick={() => setShowReport(true)} className="w-full py-3 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 text-sm font-semibold">
         {t('Session report for parents', 'تقرير الجلسة للأهل')}
       </button>
+      <ApprovedTemplates />
       <SoapArchive
         sessions={savedSessions.filter((s) => s.role === role && s.childId === activeChild.id)}
         childName={activeChild.name}

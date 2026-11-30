@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, ArrowLeft, BookOpen, Eye, EyeOff, Heart, KeyRound, Loader2, Lock, Mail, ShieldCheck, User, Users } from 'lucide-react';
-import { useAuth, RoleMismatch } from '../../context/AuthContext';
-import { getApiUrl, serverConfigured } from '../../api/client';
+import { useAuth, RoleMismatch, type AdminKind, type AuthNext } from '../../context/AuthContext';
+import { api, ApiError, getApiUrl, getDefaultApiUrl, serverConfigured, setApiUrl } from '../../api/client';
+import { AuthSteps, type Step } from './AuthSteps';
 import type { AuthUser } from '../../api/client';
 
 type Role = AuthUser['role'];
@@ -17,7 +18,8 @@ const ROLES: { id: Role; label: string }[] = [
   { id: 'supervisor', label: 'Supervisor' },
   { id: 'admin', label: 'Administrator' },
 ];
-const roleLabel = (r: Role) => ROLES.find((x) => x.id === r)?.label ?? r;
+const ADMIN_NAME: Record<AdminKind, string> = { super: 'Super Admin', centre: 'Centre Admin' };
+const roleLabel = (r: Role, kind?: AdminKind) => (r === 'admin' && kind ? ADMIN_NAME[kind] : ROLES.find((x) => x.id === r)?.label ?? r);
 
 /** Which accounts belong to each card on the welcome page. */
 export const GROUP_ROLES: Record<RoleGroup, Role[]> = {
@@ -26,7 +28,7 @@ export const GROUP_ROLES: Record<RoleGroup, Role[]> = {
   teacher: ['teacher', 'remedial'],
   supervisor_admin: ['supervisor', 'admin'],
 };
-const GROUP_NAME: Record<RoleGroup, string> = { parent: 'Parent or caregiver', therapist: 'Therapist', teacher: 'Teacher', supervisor_admin: 'Supervisor or admin' };
+const GROUP_NAME: Record<RoleGroup, string> = { parent: 'Parent or caregiver', therapist: 'Therapist', teacher: 'Teacher', supervisor_admin: 'Admin or supervisor' };
 const GROUP_LOOK: Record<RoleGroup, { Icon: React.ComponentType<{ className?: string }>; chip: string }> = {
   parent: { Icon: Heart, chip: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900' },
   therapist: { Icon: Activity, chip: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900' },
@@ -43,17 +45,22 @@ interface AuthScreenProps {
   group?: RoleGroup;
   /** The specific role picked on the welcome page (for sign-up). */
   role?: Role;
+  /** Which administrator card was picked. */
+  adminKind?: AdminKind;
   initialMode?: 'login' | 'register';
   onBack?: () => void;
+  setup?: { email: string; code: string };
   /** Practice version: the same sign-in page, with a sample account already filled in. */
   demo?: { onEnter: (role: Role) => void };
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole, initialMode = 'login', onBack, demo }) => {
-  const { login, register, useDemo, leaveDemo, gate } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole, adminKind, initialMode = 'login', onBack, setup, demo }) => {
+  const { login, register, enterCode, changeTemporaryPassword, useDemo, leaveDemo, gate } = useAuth();
+  const [step, setStep] = useState<Step | null>(setup ? { kind: 'reset', setupCode: setup.code } : null);
+  const [info, setInfo] = useState('');
+  const [mode, setMode] = useState<'login' | 'register'>(pickedRole === 'admin' ? 'login' : initialMode);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(setup?.email ?? '');
   const [password, setPassword] = useState('');
   const allowed = group ? GROUP_ROLES[group] : ROLES.map((r) => r.id);
   const [role, setRole] = useState<Role>(pickedRole && allowed.includes(pickedRole) ? pickedRole : allowed[0]);
@@ -64,6 +71,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const defaultUrl = getDefaultApiUrl();
+  const adminSetup = mode === 'register' && pickedRole === 'admin';
+  // Administrators cannot register themselves. The one exception is creating the very first owner, when the server allows it.
+  const [ownerSetup, setOwnerSetup] = useState(false);
+  useEffect(() => {
+    if (pickedRole !== 'admin' || demo) return;
+    let current = true;
+    api<{ ownerSetup?: boolean }>('/api/auth/options').then((o) => { if (current) setOwnerSetup(!!o.ownerSetup); }).catch(() => {});
+    return () => { current = false; };
+  }, [pickedRole, demo]);
+  const canRegister = pickedRole !== 'admin' || (ownerSetup && adminKind !== 'centre');
 
   if (gate === 'checking') {
     return (
@@ -77,6 +95,33 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
       </div>
     );
   }
+
+  const follow = (next: AuthNext) => {
+    if (next.step === 'verify' || next.step === 'signin' || next.step === 'password') setStep({ kind: next.step, challenge: next.challenge });
+    else if (next.step === 'pending') setStep({ kind: 'pending' });
+  };
+
+  const forgot = async () => {
+    setError('');
+    setInfo('');
+    setApiUrl(url);
+    try {
+      const o = await api<{ passwordReset: boolean }>('/api/auth/options');
+      if (o.passwordReset) setStep({ kind: 'forgot' });
+      else setInfo('Password reset by email is not set up. Ask your clinic administrator.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) setShowServer(true);
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    }
+  };
+
+  const backToSignIn = (message = '') => {
+    setStep(null);
+    setMode('login');
+    setPassword('');
+    setError('');
+    setInfo(message);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,11 +137,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
       return;
     }
     setBusy(true);
+    setInfo('');
     try {
-      if (mode === 'login') await login(email, password, url, group ? GROUP_ROLES[group] : undefined);
-      else await register({ name, email, password, role, code }, url);
+      if (adminSetup) {
+        setApiUrl(url);
+        await api('/api/auth/setup-owner', { method: 'POST', body: { organisationName: name, email, password } });
+        const serverUrl = getApiUrl();
+        setUrl(serverUrl);
+        try {
+          follow(await login(email, password, serverUrl, ['admin'], 'super'));
+        } catch (err) {
+          backToSignIn('Administrator account created. Sign in to continue.');
+          setError(err instanceof Error ? err.message : 'Automatic sign-in failed.');
+        }
+        return;
+      }
+      const next = mode === 'login' ? await login(email, password, url, pickedRole === 'admin' || pickedRole === 'supervisor' ? [pickedRole] : group ? GROUP_ROLES[group] : undefined, adminKind) : await register({ name, email, password, role, code }, url);
+      setUrl(getApiUrl());
+      follow(next);
     } catch (err) {
-      if (err instanceof RoleMismatch) setError(`That email belongs to a ${roleLabel(err.actual).toLowerCase()} account. Go back and choose ${GROUP_NAME[groupOf(err.actual)]}.`);
+      if (err instanceof ApiError && err.status === 0) setShowServer(true);
+      if (err instanceof RoleMismatch) setError(`That email belongs to a ${roleLabel(err.actual, err.adminKind)} account. Go back and choose ${err.actual === 'admin' || err.actual === 'supervisor' ? roleLabel(err.actual, err.adminKind) : GROUP_NAME[groupOf(err.actual)]}.`);
       else setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setBusy(false);
@@ -104,7 +165,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
   };
 
   const look = group ? GROUP_LOOK[group] : null;
-  const who = group ? (pickedRole ? roleLabel(pickedRole) : GROUP_NAME[group]) : null;
+  const who = group ? (pickedRole ? roleLabel(pickedRole, adminKind) : GROUP_NAME[group]) : null;
   const field = (Icon: React.ComponentType<{ className?: string }>, input: React.ReactNode, extra?: React.ReactNode) => (
     <div className="relative">
       <Icon className="w-[18px] h-[18px] absolute top-1/2 -translate-y-1/2 start-4 text-[#9A97B0] pointer-events-none" />
@@ -137,7 +198,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
             {mode === 'login' ? 'Welcome back' : 'Create your account'}
           </h1>
           <p className="text-base text-[#6B6785] dark:text-[#A5A0C2] mt-2">
-            {mode === 'login' ? 'Sign in to continue with your child’s team.' : 'It takes a minute. You will need an invite code.'}
+            {mode === 'login' ? 'Sign in to continue with your child’s team.' : adminSetup ? 'Set up access for your therapy centre.' : 'It takes a minute. You will need an invite code.'}
           </p>
           {look && who && (
             <span className={`inline-flex items-center gap-2 mt-4 px-3.5 py-1.5 rounded-full border text-sm font-bold ${look.chip}`}>
@@ -163,7 +224,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
         <div className="mt-6 md:mt-0 flex-1 md:flex-none flex flex-col">
           <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-3xl shadow-card p-5 sm:p-6 space-y-4">
             {demo && <p className="text-xs rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-[#4338CA] dark:text-indigo-200 border border-indigo-100 dark:border-indigo-900 px-3 py-2">Practice version. A sample account is filled in for you. Nothing is saved to a server.</p>}
-            {!demo && <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F4EEE6] dark:bg-[#252044]" role="tablist">
+            {step && <AuthSteps step={step} setStep={setStep} email={email} setEmail={setEmail} enterCode={async (c, v) => follow(await enterCode(c, v))} changeTemporaryPassword={async (challenge, password) => follow(await changeTemporaryPassword(challenge, password))} onDone={backToSignIn} />}
+            {!step && <>
+            {!demo && canRegister && <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F4EEE6] dark:bg-[#252044]" role="tablist">
               {(['login', 'register'] as const).map((m) => (
                 <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setError(''); }}
                   className={`py-2.5 rounded-xl text-sm font-semibold transition ${mode === m ? 'bg-white dark:bg-[#1F1B3A] shadow-card text-[#1F1B3A] dark:text-white' : 'text-[#6B6785] dark:text-[#A5A0C2]'}`}>
@@ -180,10 +243,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
               )}
               {mode === 'register' && !demo && (
                 <>
-                  {field(User, <input aria-label="Full name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" className={INPUT} />)}
-                  {allowed.length > 1 && (
+                  {field(User, <input aria-label={adminSetup ? 'Organisation name' : 'Full name'} autoComplete={adminSetup ? 'organization' : 'name'} value={name} onChange={(e) => setName(e.target.value)} placeholder={adminSetup ? 'Organisation name' : 'Full name'} className={INPUT} />)}
+                  {!adminSetup && allowed.length > 1 && (
                     <select aria-label="I am a" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${INPUT} ps-4`}>
-                      {ROLES.filter((r) => allowed.includes(r.id)).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                      {ROLES.filter((r) => r.id !== 'admin' && allowed.includes(r.id)).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
                     </select>
                   )}
                 </>
@@ -195,11 +258,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
                   {showPw ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
                 </button>
               )}
-              {mode === 'register' && (
+              {mode === 'register' && !adminSetup && (
                 <div>
-                  {field(KeyRound, <input aria-label="Invite code" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} placeholder={role === 'parent' ? 'Your child’s invite code' : role === 'admin' ? 'Administrator code' : 'Staff invite code'} className={INPUT} />)}
+                  {field(KeyRound, <input aria-label="Invite code" autoCapitalize="characters" value={code} onChange={(e) => setCode(e.target.value)} placeholder={role === 'parent' ? 'Your child’s invite code' : 'Staff invite code'} className={INPUT} />)}
                   <span className="block text-xs text-[#6B6785] dark:text-[#A5A0C2] mt-1.5 px-1">
-                    {role === 'parent' ? 'Ask your child’s therapist for the family code.' : role === 'admin' ? 'The administrator code is separate from the staff code and is shown when the server starts.' : 'Your clinic gives staff this code.'}
+                    {role === 'parent' ? 'Ask your child’s therapist for the family code.' : 'Your clinic gives staff this code. An administrator then approves your account.'}
                   </span>
                 </div>
               )}
@@ -212,7 +275,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
               </button>
             </form>
 
-            {mode === 'login' && !demo && <p className="text-xs text-center text-[#6B6785] dark:text-[#A5A0C2]">Forgot your password? Ask your clinic administrator for help.</p>}
+            {info && <p role="status" className="text-sm text-[#4338CA] dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 rounded-xl px-3 py-2.5">{info}</p>}
+            {mode === 'login' && !demo && <button type="button" onClick={() => void forgot()} className="w-full text-xs text-center text-[#4F46E5] dark:text-indigo-300 underline">Forgot your password?</button>}
+            </>}
           </div>
 
           <div className="text-center space-y-2 mt-5">
@@ -227,7 +292,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ group, role: pickedRole,
               {showServer ? 'Hide server address' : 'Server address'}
             </button>
             {showServer && (
-              <input aria-label="Server address" inputMode="url" autoCapitalize="none" autoCorrect="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.2:4000" className={`${INPUT} ps-4`} />
+              <div className="space-y-2">
+                <input aria-label="Server address" inputMode="url" autoCapitalize="none" autoCorrect="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://192.168.1.2:4000" className={`${INPUT} ps-4`} />
+                {defaultUrl && url !== defaultUrl && (
+                  <button type="button" onClick={() => { setUrl(defaultUrl); setError(''); }} className="text-xs text-[#4F46E5] dark:text-indigo-300 underline">
+                    Use default server address
+                  </button>
+                )}
+              </div>
             )}
             <div>
               <button type="button" onClick={useDemo} className="text-sm font-semibold text-[#4F46E5] dark:text-indigo-300 underline">Try the offline demo</button>

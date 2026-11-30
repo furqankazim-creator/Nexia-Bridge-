@@ -329,7 +329,8 @@ export function useSupervision(d: SupervisionDeps) {
     d.addAudit('Report signed', id);
     d.notify('Report signed.');
   };
-  const deleteReport = (id: string) => setSavedReports((prev) => prev.filter((r) => r.id !== id));
+  // A signed report is final (the server refuses this too).
+  const deleteReport = (id: string) => setSavedReports((prev) => prev.filter((r) => r.id !== id || !!r.signedBy));
 
   return {
     teamRequests, caseNotes, fidelityObservations, templates, savedReports, thresholds, syncCols, canApproveTemplates,

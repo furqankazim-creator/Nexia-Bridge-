@@ -45,25 +45,6 @@ export interface Child {
   };
 }
 
-export interface ConsentGrant {
-  id: string;
-  childId: string;
-  professionalId: string;
-  professionalName: string;
-  role: RoleType;
-  avatar: string;
-  domains: {
-    communication: boolean;
-    math: boolean;
-    fineMotor: boolean;
-    dressing: boolean;
-    attention: boolean;
-    clinicalNotes: boolean;
-  };
-  expiryDate: string;
-  lastViewed?: string;
-}
-
 export interface GoalHistoryEntry {
   at: string;
   by: string;
@@ -96,6 +77,8 @@ export interface Target {
   reviewNote?: string;
   /** When the therapist acknowledged the supervisor's note. */
   reviewAckAt?: string;
+  /** Set by the server once a goal has been approved: only a supervisor may delete it. */
+  wasApproved?: boolean;
   /** When the goal was submitted (or resubmitted) for approval. */
   submittedAt?: string;
   targetDate?: string; // yyyy-mm-dd
@@ -223,6 +206,10 @@ export interface AppNotification {
   type: 'goal' | 'message' | 'session' | 'consent' | 'system';
   read: boolean;
   badge?: string;
+  /** When it happened (ISO). */
+  at?: string;
+  /** For a message: the chat to open. */
+  contactId?: string;
 }
 
 /** Therapist roles that plan sessions and fill datasheets. */

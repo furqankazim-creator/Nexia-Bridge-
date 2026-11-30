@@ -38,7 +38,7 @@ export const NotificationsModal: React.FC = () => {
     setIsNotificationsOpen(false);
     if (notif.type === 'message') {
       setActiveTab('Messages');
-      setActiveContactId('contact-ot');
+      setActiveContactId(notif.contactId ?? null);
     } else if (notif.type === 'goal') {
       setActiveTab('Home');
     } else if (notif.type === 'session') {
@@ -156,7 +156,7 @@ export const NotificationsModal: React.FC = () => {
                       {item.title}
                     </h4>
                     <span className="text-[10px] text-[#6B6785] shrink-0 ml-1">
-                      {item.timestamp}
+                      {item.at ? new Date(item.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : item.timestamp}
                     </span>
                   </div>
                   <p className="text-xs text-[#6B6785] dark:text-gray-300 line-clamp-2 leading-relaxed">

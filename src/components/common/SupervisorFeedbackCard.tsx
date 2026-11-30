@@ -1,4 +1,5 @@
 import React from 'react';
+import { tr } from '../../i18n/tr';
 import { MessageSquareWarning } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
@@ -24,31 +25,31 @@ export const SupervisorFeedbackCard: React.FC = () => {
   const btn = 'px-3 py-1.5 rounded-lg bg-[#4F46E5] text-white text-xs font-bold active:scale-95';
 
   return (
-    <section className="max-w-md md:max-w-6xl mx-auto px-4 md:px-8 pt-3 md:pt-6" data-testid="supervisor-feedback" aria-label="Supervisor feedback">
+    <section className="max-w-md md:max-w-6xl mx-auto px-4 md:px-8 pt-3 md:pt-6" data-testid="supervisor-feedback" aria-label={tr("Supervisor feedback")}>
       <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 space-y-3">
-        <p className="text-sm font-bold text-amber-900 dark:text-amber-200 flex items-center gap-2"><MessageSquareWarning className="w-4 h-4" /> Supervisor feedback · {total}</p>
+        <p className="text-sm font-bold text-amber-900 dark:text-amber-200 flex items-center gap-2"><MessageSquareWarning className="w-4 h-4" /> {tr(` Supervisor feedback · ${total}`)}</p>
         {goals.map((g) => (
           <div key={g.id} className="rounded-xl bg-white dark:bg-[#1F1B3A] p-3 space-y-1" data-testid="feedback-goal">
-            <p className="text-xs font-bold" dir="auto">{g.approvalStatus === 'rejected' ? 'Goal rejected' : 'Goal returned'}: {g.name}</p>
+            <p className="text-xs font-bold" dir="auto">{g.approvalStatus === 'rejected' ? tr('Goal rejected') : tr('Goal returned')}: {g.name}</p>
             {g.reviewNote && <p className="text-xs text-[#6B6785]" dir="auto">{g.reviewNote}</p>}
-            <button type="button" className={btn} onClick={() => app.acknowledgeGoalFeedback(g.id)}>Acknowledge</button>
+            <button type="button" className={btn} onClick={() => app.acknowledgeGoalFeedback(g.id)}>{tr("Acknowledge")}</button>
           </div>
         ))}
         {sessions.map((s) => (
           <div key={s.id} className="rounded-xl bg-white dark:bg-[#1F1B3A] p-3 space-y-1" data-testid="feedback-session">
-            <p className="text-xs font-bold" dir="auto">{s.review?.status === 'retrain' ? 'Flagged for re-training' : s.review?.status === 'changes' ? 'Correction requested' : 'Comment'}: {s.targetName}</p>
+            <p className="text-xs font-bold" dir="auto">{s.review?.status === 'retrain' ? tr('Flagged for re-training') : s.review?.status === 'changes' ? tr('Correction requested') : tr('Comment')}: {s.targetName}</p>
             {s.review?.note && <p className="text-xs text-[#6B6785]" dir="auto">{s.review.note}</p>}
             {s.comments?.map((c, i) => <p key={i} className="text-xs text-[#6B6785]" dir="auto">{c.by}: {c.text}</p>)}
-            <button type="button" className={btn} onClick={() => app.acknowledgeSessionFeedback(s.id)}>Acknowledge</button>
+            <button type="button" className={btn} onClick={() => app.acknowledgeSessionFeedback(s.id)}>{tr("Acknowledge")}</button>
           </div>
         ))}
         {obs.map((o) => (
           <div key={o.id} className="rounded-xl bg-white dark:bg-[#1F1B3A] p-3 space-y-1" data-testid="feedback-observation">
-            <p className="text-xs font-bold">{TYPE[o.type]} · {o.date}{o.fidelity !== null ? ` · integrity ${o.fidelity}%` : ''}{o.ioa ? ` · IOA ${o.ioa.percent}%` : ''}</p>
+            <p className="text-xs font-bold">{tr(TYPE[o.type])} · {o.date}{o.fidelity !== null ? tr(` · integrity ${o.fidelity}%`) : ''}{o.ioa ? tr(` · IOA ${o.ioa.percent}%`) : ''}</p>
             {o.feedback && <p className="text-xs text-[#6B6785]" dir="auto">{o.feedback}</p>}
-            {o.actionItems && <p className="text-xs" dir="auto"><b>Action:</b> {o.actionItems}</p>}
-            {o.recheckDate && <p className="text-[11px] text-indigo-700">Re-check {o.recheckDate}</p>}
-            <button type="button" className={btn} onClick={() => app.acknowledgeFidelityObservation(o.id)}>Acknowledge</button>
+            {o.actionItems && <p className="text-xs" dir="auto"><b>{tr("Action:")}</b> {o.actionItems}</p>}
+            {o.recheckDate && <p className="text-[11px] text-indigo-700">{tr(`Re-check ${o.recheckDate}`)}</p>}
+            <button type="button" className={btn} onClick={() => app.acknowledgeFidelityObservation(o.id)}>{tr("Acknowledge")}</button>
           </div>
         ))}
       </div>

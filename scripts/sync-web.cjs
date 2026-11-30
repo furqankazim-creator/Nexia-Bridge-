@@ -10,6 +10,7 @@ const os = require('os');
 const root = path.resolve(__dirname, '..');
 
 // The phone reaches the API over Wi-Fi, so bake in this computer's LAN address (override with VITE_API_URL).
+// The development server only listens on this computer unless it is started with HOST=0.0.0.0.
 const lanIp = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
 const apiUrl = process.env.VITE_API_URL ?? (lanIp ? `http://${lanIp}:${process.env.PORT || 4000}` : '');
 console.log('API address baked into the phone build:', apiUrl || '(none: offline demo only)');

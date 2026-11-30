@@ -47,6 +47,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
     logout
   } = useApp();
   const auth = useAuth();
+  const isCentreAdmin = isServerMode && !!auth.user?.centerId;
 
   const [childDropdownOpen, setChildDropdownOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
@@ -63,7 +64,8 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
     remedial: { bg: 'bg-[#EDE9FE]', dot: 'bg-[#7C3AED]', labelEn: 'Remedial teacher', labelAr: 'معلم التربية الخاصة' },
     teacher: { bg: 'bg-[#D1FAE5]', dot: 'bg-[#10B981]', labelEn: 'Teacher', labelAr: 'معلم الفصل' },
     supervisor: { bg: 'bg-[#F1F5F9]', dot: 'bg-[#334155]', labelEn: 'Supervisor', labelAr: 'المشرف الإكلينيكي' },
-    admin: { bg: 'bg-[#E2E8F0]', dot: 'bg-[#0F172A]', labelEn: 'Administrator', labelAr: 'مدير النظام' },
+    // The owner manages the whole organisation; a centre administrator only their own centre.
+    admin: { bg: 'bg-[#E2E8F0]', dot: 'bg-[#0F172A]', ...(isCentreAdmin ? { labelEn: 'Centre Admin', labelAr: 'مدير المركز' } : { labelEn: 'Super Admin', labelAr: 'المدير العام' }) },
   };
 
   const currentRoleConfig = role ? roleColors[role] : roleColors.parent;
@@ -147,7 +149,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
             title="First-Then & Picture Schedule"
           >
             <Sparkles className="w-3 h-3 text-amber-500" />
-            <span className="hidden sm:inline">Child Mode</span>
+            <span className="hidden sm:inline">{language === 'ar' ? 'وضع الطفل' : 'Child Mode'}</span>
           </button>
         </div>
 
@@ -164,7 +166,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
             title={isOffline ? 'Offline mode active (Click to go online)' : 'Online and synced (Click to simulate offline)'}
           >
             {isOffline ? <WifiOff className="w-3 h-3 text-amber-600" /> : <Wifi className="w-3 h-3 text-emerald-600" />}
-            <span className="hidden sm:inline">{isOffline ? `Offline (${syncQueueCount})` : 'Synced'}</span>
+            <span className="hidden sm:inline">{isOffline ? `${language === 'ar' ? 'دون اتصال' : 'Offline'} (${syncQueueCount})` : language === 'ar' ? 'متزامن' : 'Synced'}</span>
           </button>
 
           {isServerMode ? (
@@ -247,8 +249,8 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
               <span className="font-heading font-bold text-base text-[#1F1B3A] dark:text-white leading-tight">
                 {currentUserName}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F4EEE6] dark:bg-[#252044] text-[#6B6785] dark:text-gray-300 border border-[#E8E2D9] dark:border-gray-700">
-                {role === 'parent' ? 'Mother' : role === 'speech' ? 'SLP' : role === 'ot' ? 'OT' : role === 'behavior' ? 'BCBA' : role === 'teacher' ? 'Teacher' : role === 'admin' ? 'Admin' : role === 'supervisor' ? 'Supervisor' : 'Lead'}
+              <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F4EEE6] dark:bg-[#252044] text-[#6B6785] dark:text-gray-300 border border-[#E8E2D9] dark:border-gray-700">
+                {role === 'parent' ? 'Mother' : role === 'speech' ? 'SLP' : role === 'ot' ? 'OT' : role === 'behavior' ? 'BCBA' : role === 'teacher' ? 'Teacher' : role === 'supervisor' && language === 'ar' ? roleColors.supervisor.labelAr : role === 'admin' ? (language === 'ar' ? roleColors.admin.labelAr : roleColors.admin.labelEn) : role === 'supervisor' ? 'Supervisor' : 'Lead'}
               </span>
             </div>
 
@@ -264,7 +266,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
             {role === 'supervisor' && (
               <p className="flex items-center gap-1.5 text-xs font-semibold text-[#10B981] dark:text-emerald-400 mt-0.5" data-testid="header-caseload">
                 <span className="w-2 h-2 rounded-full bg-[#10B981]"></span>
-                <span>All children ({childrenList.length})</span>
+                <span>{language === 'ar' ? 'جميع الأطفال' : 'All children'} ({childrenList.length})</span>
               </p>
             )}
 
@@ -295,7 +297,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
                         selectedChildId === c.id ? 'font-semibold text-[#4F46E5] dark:text-indigo-400 bg-indigo-50/60 dark:bg-indigo-950/40' : 'text-[#1F1B3A] dark:text-gray-200'
                       }`}
                     >
-                      <img src={c.avatar} alt={c.name} className="w-6 h-6 rounded-full object-cover" />
+                      {c.avatar && <img src={c.avatar} alt={c.name} className="w-6 h-6 rounded-full object-cover" />}
                       <div className="truncate flex-1">
                         <p className="leading-tight">{c.name}</p>
                         <p className="text-[10px] text-[#6B6785] dark:text-gray-400 truncate">{c.diagnosis}</p>

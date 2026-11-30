@@ -207,10 +207,20 @@ export interface PlanLike { procedureIds: string[]; measureIds: string[] }
  * All live state for the behavior datasheet. `history` is the child's previous
  * percent-independent scores for this target (oldest first), used for trials-to-criterion.
  */
-export function useBehaviorDatasheet(history: number[], role?: string) {
+export function useBehaviorDatasheet(history: number[], role?: string, opts: { sample?: boolean; scopeKey?: string } = {}) {
   const speech = role === 'speech';
-  const [s, setS] = useState<SheetState>(sampleSheet);
-  const [isSample, setIsSample] = useState(true);
+  // Sample figures belong to the practice version only: the real system must never start with numbers nobody recorded.
+  const sample = opts.sample ?? false;
+  const start = sample ? sampleSheet : blankSheet;
+  const [s, setS] = useState<SheetState>(start);
+  const [isSample, setIsSample] = useState(sample);
+  // What was recorded for one child must not be carried over to the next one.
+  const [scope, setScope] = useState(opts.scopeKey);
+  if (scope !== opts.scopeKey) {
+    setScope(opts.scopeKey);
+    setS(start());
+    setIsSample(sample);
+  }
   const [nowMs, setNowMs] = useState(() => Date.now());
   const sRef = useRef(s);
   sRef.current = s;

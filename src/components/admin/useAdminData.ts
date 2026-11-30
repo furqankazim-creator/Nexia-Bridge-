@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { tr } from '../../i18n/tr';
 import { type OrgSettings, type AdminApi, type AdminAuditEvent, type AdminCenter, type AdminChild, type AdminInvoice, type AdminUser, type InvoiceTotals } from '../../api/client';
 
 export interface MatrixRow { col: string; parentRead: string; parentWrite: string; clinicalRead: string; clinicalWrite: string; adminRead: string; adminWrite: string }
@@ -14,6 +15,7 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
   const [settings, setSettings] = useState<OrgSettings | null>(null);
   const [seatsUsed, setSeatsUsed] = useState(0);
   const [canEditSettings, setCanEdit] = useState(false);
+  const [staffSetupEmail, setStaffSetupEmail] = useState(false);
   const [matrix, setMatrix] = useState<MatrixRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -24,10 +26,11 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
     setError('');
     try {
       const [u, c, ce, inv, a, m, st] = await Promise.all([api.users(), api.children(), api.centers(), api.invoices(), api.audit(100), api.access(), api.settings()]);
+      setStaffSetupEmail(!!st.staffSetupEmail);
       setSettings(st.settings); setSeatsUsed(st.seatsUsed); setCanEdit(st.canEdit);
       setUsers(u); setKids(c); setCenters(ce); setInvoices(inv.invoices); setTotals(inv.totals); setEvents(a); setMatrix(m as MatrixRow[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load.');
+      setError(tr(e instanceof Error ? e.message : 'Could not load.'));
     } finally {
       setLoading(false);
     }
@@ -38,9 +41,9 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
   /** Run a change, report the outcome, reload. Returns true when it worked. */
   const run = useCallback(async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setBusy(true);
-    try { await fn(); notify(ok); await refresh(); return true; } catch (e) { notify(e instanceof Error ? e.message : 'Failed.'); return false; } finally { setBusy(false); }
+    try { await fn(); notify(tr(ok)); await refresh(); return true; } catch (e) { notify(tr(e instanceof Error ? e.message : 'Failed.')); return false; } finally { setBusy(false); }
   }, [notify, refresh]);
 
-  return { api, settings, seatsUsed, canEditSettings, users, kids, centers, invoices, totals, events, matrix, loading, error, busy, refresh, run };
+  return { api, settings, seatsUsed, canEditSettings, staffSetupEmail, users, kids, centers, invoices, totals, events, matrix, loading, error, busy, refresh, run };
 }
 export type AdminData = ReturnType<typeof useAdminData>;

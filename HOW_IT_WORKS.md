@@ -45,8 +45,10 @@ The bottom bar is on phones; on a computer it becomes a menu on the left. Behavi
 
 ### Server mode (real system)
 - Used when `VITE_API_URL` points to the API (or the app is opened once with `?api=http://host:4000`).
-- People sign in or create an account. Staff use the staff invite code; parents use their child's invite code; administrators use the admin invite code.
-- The server is the source of truth. Nothing clinical is kept in local storage.
+- People sign in or create an account. Staff use the staff invite code and then wait for an administrator's approval; parents use their child's invite code. The server operator sets up the first administrator with `npm run setup-admin`.
+- With email set up: new accounts confirm their address, staff enter an emailed code at sign-in, and a forgotten password is reset by email.
+- The server is the source of truth. The only clinical data kept on the device is changes not yet sent (for example after the connection drops); they survive a reload and are removed once the server has them.
+- The datasheet and notes start blank. Sample figures, sample child profiles and sample advice appear in the demo only.
 - Records are synced through one generic sync (`useServerSync`) and each collection has its own access rule on the server.
 
 ---
@@ -65,6 +67,7 @@ The bottom bar is on phones; on a computer it becomes a menu on the left. Behavi
 | Data | Parent | Therapist / Teacher | Supervisor | Administrator |
 |---|---|---|---|---|
 | Targets and goals | Read | Read and write | Read and write | Read |
+| Session plan (chosen tools and measures) | No | Read and write | Read and write | No |
 | Session summaries | Read | Read and write | Read and review | Summary only (no note text) |
 | Home tasks | Read, tick off, add a note | Read and write | Read | Completion status |
 | ABC events | No | Read and write | Read | No |
@@ -231,8 +234,8 @@ npm run build        # production build into dist/
 npm run lint         # type check
 ```
 
-- With no `MONGODB_URI`, the development server starts its own MongoDB and prints the family invite codes and the staff invite code.
-- For production set `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (32+ characters), `STAFF_INVITE_CODE`, `ADMIN_INVITE_CODE` and `CORS_ORIGIN`, and put it behind HTTPS.
+- With no `MONGODB_URI`, the development server starts its own MongoDB and prints the staff invite code. Family invite codes are generated when an administrator adds a child. Sample children are available in Offline Demo.
+- For production set `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (32+ characters), `STAFF_INVITE_CODE` and `CORS_ORIGIN`, and put it behind HTTPS.
 - To point the web app at the server, set `VITE_API_URL`.
 
 ### Deploying the demo

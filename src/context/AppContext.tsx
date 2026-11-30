@@ -1,7 +1,9 @@
 import type { PublicOrg } from '../api/client';
+import { setUiLanguage, tr } from '../i18n/tr';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
+import { useStoredNotifications } from '../sync/useStoredNotifications';
 import { useServerSync, SyncCol, OutMessage, RemoteMessage } from '../sync/useServerSync';
 import { OWN_THREAD, THREAD_ROLES, ROLE_TITLE } from '../utils/threads';
 import { primaryPercent } from '../utils/primaryPercent';
@@ -9,7 +11,6 @@ import { parseMastery } from '../utils/decisionSupport';
 import { 
   Child, 
   RoleType, 
-  ConsentGrant, 
   Target, 
   AuditEvent, 
   MessageItem, 
@@ -44,7 +45,6 @@ import { canRoleSee, demoMedicalRecords } from '../data/medicalCategories';
 import { deleteFile, type FileStore } from '../utils/medicalFiles';
 import { 
   INITIAL_CHILDREN, blankChild,
-  INITIAL_CONSENT_GRANTS, 
   INITIAL_TARGETS, 
   INITIAL_AUDIT_LOG, 
   INITIAL_MESSAGES,
@@ -72,12 +72,9 @@ interface AppContextType extends SupervisionApi {
   childScheduleMode: boolean;
   setChildScheduleMode: (enabled: boolean) => void;
   targets: Target[];
-  consentGrants: ConsentGrant[];
   auditLog: AuditEvent[];
   messages: MessageItem[];
   observations: ObservationRecord[];
-  updateConsentGrant: (grantId: string, domain: keyof ConsentGrant['domains'], allowed: boolean) => void;
-  hasAccessToDomain: (role: RoleType, domain: keyof ConsentGrant['domains']) => boolean;
   addSessionResult: (targetId: string, scorePercent: number, summaryText: string) => void;
   addTeacherObservation: (obs: Omit<ObservationRecord, 'id' | 'timestamp'>) => void;
   approveTarget: (targetId: string, newCriterion?: string) => void;
@@ -309,9 +306,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [childrenList, setChildrenList] = useState<Child[]>(() =>
     serverUser
-      // The server decides which children exist for this account; the seeded demo profile is only used to fill in details.
+      // Only what the server knows. The sample profiles (age, diagnosis, school) belong to the practice version.
       ? auth.children_.map(k => ({
-          ...(INITIAL_CHILDREN.find(i => i.id === k.id) ?? blankChild(k.id, k.name)),
+          ...blankChild(k.id, k.name),
           name: k.name,
           // The real team: the staff an administrator linked to this child.
           assignedTeam: (k.team ?? []).map(m => ({ role: m.role as RoleType, name: m.name, title: m.title })),
@@ -333,14 +330,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fix: Record<string, string> = { 'target-1': 'child-2', 'target-2': 'child-2', 'target-3': 'child-3', 'target-4': 'child-3' };
     return stored.map(t => (fix[t.id] && t.childId !== fix[t.id] ? { ...t, childId: fix[t.id] } : t));
   });
-  const [consentGrants, setConsentGrants] = useState<ConsentGrant[]>(INITIAL_CONSENT_GRANTS);
-  const [auditLog, setAuditLog] = useState<AuditEvent[]>(INITIAL_AUDIT_LOG);
-  const [messages, setMessages] = useState<MessageItem[]>(INITIAL_MESSAGES);
+  const [auditLog, setAuditLog] = useState<AuditEvent[]>(isServerMode ? [] : INITIAL_AUDIT_LOG);
+  const [messages, setMessages] = useState<MessageItem[]>(isServerMode ? [] : INITIAL_MESSAGES);
   
   // Contacts list matching Screenshot 3
   // The real system starts with empty chats: the demo conversations are practice data only.
   const [contactsRaw, setContacts] = useState<ChatContact[]>(() =>
-    isServerMode ? INITIAL_CONTACTS.map(c => ({ ...c, messages: [], lastMessage: '', timestamp: '', unreadCount: 0, unreadStaff: 0, online: false })) : INITIAL_CONTACTS
+    isServerMode ? INITIAL_CONTACTS.map(({ id, category, avatarBg, avatarTextColor }) => ({ id, category, avatarBg, avatarTextColor, name: '', roleTitle: '', avatarInitial: '', messages: [], lastMessage: '', timestamp: '', unreadCount: 0, unreadStaff: 0, online: false })) : INITIAL_CONTACTS
   );
   // Where this person left off in each chat. Kept on the server so unread counts follow them to another device.
   const [readMarks, setReadMarks] = useState<ReadMark[]>([]);
@@ -363,11 +359,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   ]);
 
-  const plansKey = serverUser ? `${PLANS_KEY}.${serverUser.id}` : PLANS_KEY;
-  const [sessionPlans, setSessionPlans] = useState<SessionPlan[]>(() => loadJson<SessionPlan[]>(plansKey, []));
+  const [sessionPlans, setSessionPlans] = useState<SessionPlan[]>(() => load<SessionPlan[]>(PLANS_KEY, []));
   const [savedSessions, setSavedSessions] = useState<SavedSession[]>(() => (isServerMode ? [] : loadSeeded<SavedSession>(SESSIONS_KEY, demoSessions(), 'nexia.demoSeed.sessions.v1')));
 
-  useEffect(() => saveJson(plansKey, sessionPlans), [plansKey, sessionPlans]);
+  useEffect(() => { if (!isServerMode) saveJson(PLANS_KEY, sessionPlans); }, [sessionPlans]);
   useEffect(() => { if (!isServerMode) saveJson(SESSIONS_KEY, savedSessions); }, [savedSessions]);
   useEffect(() => { if (!isServerMode) saveJson(TARGETS_KEY, targets); }, [targets]);
 
@@ -409,6 +404,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { if (!isServerMode) saveJson(OTSENSORY_KEY, otSensory); }, [otSensory]);
 
   const isRtl = language === 'ar';
+  setUiLanguage(language); // before any screen below is drawn
 
   useEffect(() => {
     document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
@@ -490,7 +486,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNotification = (msg: string) => {
-    setNotification(msg);
+    setNotification(tr(msg));
     // Restart the timer so an older message cannot hide a newer one early.
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => {
@@ -516,42 +512,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const currentUserName =
     serverUser?.name ??
     (role === 'parent' ? 'Sarah Alharbi' : role === 'behavior' ? 'Dr. Tareq Hassan' : role === 'speech' ? 'Dr. Sarah Alharbi' : role === 'ot' ? 'Reem Al-Ahmad' : role === 'teacher' ? 'Ms. Layla Fahad' : role === 'remedial' ? 'Mr. Omar Khaled' : role === 'supervisor' ? 'Dr. Rebecca Hall' : role === 'admin' ? 'System Administrator' : 'Care Team Member');
-
-  const updateConsentGrant = (grantId: string, domain: keyof ConsentGrant['domains'], allowed: boolean) => {
-    setConsentGrants(prev => prev.map(g => {
-      if (g.id === grantId) {
-        return {
-          ...g,
-          domains: {
-            ...g.domains,
-            [domain]: allowed
-          }
-        };
-      }
-      return g;
-    }));
-
-    // Record audit event for Saudi PDPL compliance
-    const targetGrant = consentGrants.find(g => g.id === grantId);
-    const newAudit: AuditEvent = {
-      id: `audit-${Date.now()}`,
-      timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      userId: 'user-parent',
-      userName: 'Sarah Alharbi',
-      role: 'parent',
-      action: allowed ? 'GRANT_ACCESS_DOMAIN' : 'REVOKE_ACCESS_DOMAIN',
-      resource: `${targetGrant?.professionalName || 'Professional'} · Domain: ${domain}`
-    };
-    setAuditLog(prev => [newAudit, ...prev]);
-    showNotification(`Consent updated: ${domain} is now ${allowed ? 'shared' : 'restricted'}.`);
-  };
-
-  const hasAccessToDomain = (chkRole: RoleType, domain: keyof ConsentGrant['domains']): boolean => {
-    if (chkRole === 'parent' || chkRole === 'supervisor' || chkRole === 'admin') return true;
-    const grant = consentGrants.find(g => g.role === chkRole && g.childId === selectedChildId);
-    if (!grant) return true;
-    return !!grant.domains[domain];
-  };
 
   const addSessionResult = (targetId: string, scorePercent: number, summaryText: string) => {
     if (isOffline) {
@@ -764,12 +724,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const [org, setOrg] = useState<PublicOrg>(() =>
-    isServerMode ? auth.org ?? { name: 'Al-Amal Development Center', requireGoalApproval: true, parentMessaging: true } : demoOrg()
+    isServerMode ? auth.org ?? { name: 'Nexia Bridge', requireGoalApproval: true, parentMessaging: true } : demoOrg()
   );
   const orgName = org.name;
   const setOrgSettings = (patch: Partial<PublicOrg>) => setOrg(prev => ({ ...prev, ...patch }));
   const setOrgName = (name: string) => {
-    const n = name.trim() || 'Al-Amal Development Center';
+    const n = name.trim() || (isServerMode ? 'Nexia Bridge' : demoOrg().name);
     setOrg(prev => ({ ...prev, name: n }));
     addAudit('Organisation name changed', n);
   };
@@ -877,6 +837,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications(prev => [
       {
         id: `n-soap-${stamp}`,
+        at: new Date(stamp).toISOString(),
         title: `${tag} shared by ${authorName}`,
         description: `${tag} for ${childName} was shared with ${contactIds.length} ${contactIds.length === 1 ? 'recipient' : 'recipients'}.`,
         timestamp: 'Just now',
@@ -918,20 +879,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateTarget = (id: string, patch: Partial<Target>) => {
     setTargets(prev => prev.map(t => {
       if (t.id !== id) return t;
-      const resubmit = org.requireGoalApproval && (patch.masteryCriterion || patch.criterionThreshold);
+      // Changing anything the supervisor approved sends the goal back for approval (the server does the same).
+      const resubmit = org.requireGoalApproval && (['name', 'domain', 'operationalDefinition', 'masteryCriterion', 'criterionThreshold', 'baseline'] as const).some((f) => f in patch && (patch[f] ?? (f === 'baseline' ? 0 : '')) !== (t[f] ?? (f === 'baseline' ? 0 : '')));
       const wasReturned = t.approvalStatus === 'needs_review' || t.approvalStatus === 'rejected';
       const back = resubmit || (wasReturned && org.requireGoalApproval);
       return {
         ...t,
         ...patch,
         approvalStatus: back ? 'awaiting_approval' : t.approvalStatus,
-        ...(back ? { submittedAt: new Date().toISOString(), history: [...(t.history ?? []), { at: new Date().toISOString(), by: currentUserName, action: 'submitted' as const, note: wasReturned ? 'Resubmitted after feedback' : 'Criterion changed' }] } : {}),
+        ...(back ? { submittedAt: new Date().toISOString(), history: [...(t.history ?? []), { at: new Date().toISOString(), by: currentUserName, action: 'submitted' as const, note: wasReturned ? 'Resubmitted after feedback' : 'Goal changed' }] } : {}),
       };
     }));
     showNotification('Target updated.');
   };
 
   const deleteTarget = (id: string) => {
+    // The server refuses this too: without the check the goal would only seem to be gone.
+    if (isServerMode && role !== 'supervisor' && org.requireGoalApproval && targets.some((t) => t.id === id && (t.approvalStatus === 'approved' || t.wasApproved))) {
+      showNotification('This goal is approved. Ask your supervisor to remove it.');
+      return;
+    }
     setTargets(prev => prev.filter(t => t.id !== id));
     showNotification('Target removed.');
   };
@@ -1104,12 +1071,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .map(c => {
         const members = team.filter(m => (THREAD_ROLES[c.id] ?? []).includes(m.role));
         const first = members[0];
+        const threadRole = first?.role ?? THREAD_ROLES[c.id]?.[0];
+        const title = first?.title || (threadRole && ROLE_TITLE[threadRole]?.[isAr ? 'ar' : 'en']) || '';
         return {
           ...c,
           members: members.length,
-          name: members.length ? members.map(m => m.name).join(' & ') : c.name,
-          roleTitle: members.length ? (first.title || (ROLE_TITLE[first.role]?.[isAr ? 'ar' : 'en'] ?? c.roleTitle)) : c.roleTitle,
-          avatarInitial: (members[0]?.name.trim()[0] ?? c.avatarInitial).toUpperCase(),
+          name: members.length ? members.map(m => m.name).join(' & ') : title,
+          roleTitle: title,
+          avatarInitial: (first?.name.trim()[0] ?? title.charAt(0)).toUpperCase(),
           online: false,
           // Same meaning as in the practice version: unreadCount = the parent has unread, unreadStaff = the team has unread.
           unreadCount: iAmParent ? unreadFor(c.id, activeChild.id) : unreadByOtherFor(c.id, activeChild.id),
@@ -1129,9 +1098,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fresh: AppNotification[] = [];
     for (const h of homeTasks) {
       if (iAmParent && !h.done && recent(h.createdAt) && h.assignedBy !== currentUserName) {
-        fresh.push({ id: `n-task-${h.id}`, title: `New home task from ${h.assignedBy || 'your therapist'}`, description: h.title, timestamp: 'Just now', type: 'session', read: false });
+        fresh.push({ id: `n-task-${h.id}`, at: h.createdAt, title: `New home task from ${h.assignedBy || 'your therapist'}`, description: h.title, timestamp: 'Just now', type: 'session', read: false });
       } else if (!iAmParent && h.done && recent(h.doneAt) && h.assignedBy === currentUserName) {
-        fresh.push({ id: `n-done-${h.id}-${h.doneAt}`, title: 'Home task completed', description: `${h.title}${h.parentNote ? ` — “${h.parentNote}”` : ''}`, timestamp: 'Just now', type: 'session', read: false });
+        fresh.push({ id: `n-done-${h.id}-${h.doneAt}`, at: h.doneAt ?? undefined, title: 'Home task completed', description: `${h.title}${h.parentNote ? ` — “${h.parentNote}”` : ''}`, timestamp: 'Just now', type: 'session', read: false });
       }
     }
     if (fresh.length) setNotifications(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
@@ -1140,6 +1109,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   /* ---------------- server sync (only when signed in to a server) ---------------- */
   const syncCols: SyncCol[] = [
+    { col: 'sessionPlans', items: sessionPlans, apply: fn => setSessionPlans(fn as (p: SessionPlan[]) => SessionPlan[]), rid: (x: SessionPlan) => `${x.childId}:${x.role}` },
     { col: 'targets', items: targets, apply: fn => setTargets(fn as (p: Target[]) => Target[]), rid: (x: Target) => x.id },
     { col: 'savedSessions', items: savedSessions, apply: fn => setSavedSessions(fn as (p: SavedSession[]) => SavedSession[]), rid: (x: SavedSession) => x.id },
     { col: 'abcRecords', items: abcRecords, apply: fn => setAbcRecords(fn as (p: ABCRecord[]) => ABCRecord[]), rid: (x: ABCRecord) => x.id },
@@ -1168,6 +1138,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .map(m => ({
             id: m.id,
             childId: m.childId,
+            contactId: c.id,
+            item: m,
             payload: { id: m.id, contactId: c.id, contentEn: m.contentEn, contentAr: m.contentAr, goalTag: m.goalTag, audience: m.audience ?? 'family', ...(m.attachment ? { attachment: m.attachment } : {}) },
           }))
       ),
@@ -1228,7 +1200,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (theirs.length > 0) {
         const latest = theirs[theirs.length - 1].item;
         setNotifications(prev => [
-          { id: `n-in-${latest.id}`, title: `New message from ${latest.senderName}`, description: latest.contentEn.split('\n')[0].slice(0, 90), timestamp: 'Just now', type: 'message', read: false },
+          { id: `n-in-${latest.id}`, at: new Date().toISOString(), contactId: theirs[theirs.length - 1].contactId, title: `New message from ${latest.senderName}`, description: latest.contentEn.split('\n')[0].slice(0, 90), timestamp: 'Just now', type: 'message', read: false },
           ...prev,
         ]);
         showNotification(`New message from ${latest.senderName}`);
@@ -1246,7 +1218,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     onRemoteMessages: handleRemoteMessages,
     onUnauthorized: () => auth.logout(),
     onOnline: online => setIsOffline(!online),
+    restoreMessages: queued =>
+      setContacts(prev =>
+        prev.map(c => {
+          const mine = queued.filter(q => q.contactId === c.id && !c.messages.some(m => m.id === q.id)).map(q => q.item as MessageItem);
+          return mine.length ? { ...c, messages: [...c.messages, ...mine] } : c;
+        })
+      ),
+    onStorageError: () => showNotification('This device cannot keep unsent changes. Stay on this screen until you are back online.'),
   });
+
+  useStoredNotifications(isServerMode, auth.token, notifications, setNotifications);
 
   const markNotificationAsRead = (id: string) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
@@ -1281,12 +1263,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         childScheduleMode,
         setChildScheduleMode,
         targets,
-        consentGrants,
         auditLog,
         messages,
         observations,
-        updateConsentGrant,
-        hasAccessToDomain,
         addSessionResult,
         addTeacherObservation,
         approveTarget,

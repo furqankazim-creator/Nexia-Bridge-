@@ -59,8 +59,6 @@ export const ParentPortal: React.FC = () => {
     activeTab, 
     setActiveTab, 
     language, 
-    consentGrants, 
-    updateConsentGrant,
     targets,
     addSessionResult,
     contacts,
@@ -80,7 +78,6 @@ export const ParentPortal: React.FC = () => {
   }, [activeContactId, contacts]);
 
   // Modals state
-  const [showConsentModal, setShowConsentModal] = useState(false);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [showWeDidItModal, setShowWeDidItModal] = useState(false);
   const [showHardDayModal, setShowHardDayModal] = useState(false);
@@ -666,14 +663,14 @@ export const ParentPortal: React.FC = () => {
         </div>
       </div>
 
-      {/* 5. Weekly Therapy Insights & Consent Center Link */}
+      {/* 5. Sharing is controlled record by record, in Records */}
       <div className="pt-2 text-center">
         <button
-          onClick={() => setShowConsentModal(true)}
+          onClick={() => setActiveTab('Records')}
           className="inline-flex items-center gap-2 text-sm font-bold text-[#0D9488] hover:text-[#0A7369] dark:text-teal-400 underline underline-offset-4 decoration-2 transition group"
         >
           <ShieldCheck className="w-4 h-4 text-[#0D9488] dark:text-teal-400 group-hover:scale-110 transition" />
-          <span>Manage who can see my child's information (PDPL Privacy)</span>
+          <span>{isAr ? 'اختر من يرى السجلات الطبية' : 'Choose who can see medical records'}</span>
         </button>
       </div>
     </div>
@@ -1143,7 +1140,7 @@ export const ParentPortal: React.FC = () => {
                       <span>Inspect Target & History</span>
                     </button>
 
-                    <button
+                    {!isServerMode && <button
                       onClick={() => {
                         setSelectedTargetForDetail(tgt);
                         setShowAddTargetHomePractice(true);
@@ -1153,7 +1150,7 @@ export const ParentPortal: React.FC = () => {
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Log Home Trial</span>
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );
@@ -1787,7 +1784,7 @@ export const ParentPortal: React.FC = () => {
                   aria-label={isAr ? 'أهداف هذا المختص' : "This specialist's goals"}
                   title={isAr ? 'أهداف هذا المختص' : "This specialist's goals"}
                 ><TargetIcon className="w-5 h-5" /></button>
-                <button onClick={() => { setBookSpecialist(activeContact.name); setShowBookSessionModal(true); }} className={iconBtn} aria-label={isAr ? 'حجز جلسة' : 'Book a session'} title={isAr ? 'حجز جلسة' : 'Book a session'}><Calendar className="w-5 h-5" /></button>
+                {!isServerMode && <button onClick={() => { setBookSpecialist(activeContact.name); setShowBookSessionModal(true); }} className={iconBtn} aria-label={isAr ? 'حجز جلسة' : 'Book a session'} title={isAr ? 'حجز جلسة' : 'Book a session'}><Calendar className="w-5 h-5" /></button>}
               </>
             }
           />
@@ -1820,85 +1817,6 @@ export const ParentPortal: React.FC = () => {
       {activeTab.toLowerCase() === 'sessions' && (isServerMode ? <RealSessions {...realNav} /> : renderSessionsTab())}
       {activeTab.toLowerCase() === 'records' && <MedicalRecordsPanel mode="parent" />}
       {activeTab.toLowerCase() === 'messages' && renderMessagesTab()}
-
-      {/* MODAL 1: CONSENT CENTER */}
-      {showConsentModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-float animate-in fade-in zoom-in-95">
-            <div className="p-5 border-b border-[#E8E2D9] dark:border-[#2F2952] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-teal-100 dark:bg-teal-950 flex items-center justify-center text-teal-700">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading font-bold text-base text-[#1F1B3A] dark:text-white">
-                    {isAr ? 'مركز موافقة ولي الأمر' : 'Parent Consent Center'}
-                  </h3>
-                  <p className="text-[11px] text-[#6B6785] dark:text-gray-400">
-                    Saudi PDPL compliant granular privacy controls
-                  </p>
-                </div>
-              </div>
-              <button onClick={() => setShowConsentModal(false)} className="text-gray-500">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-4 flex-1">
-              <p className="text-xs text-[#6B6785] dark:text-gray-300 leading-relaxed">
-                You maintain custody of Lama's record. Toggle specific domains on or off for each specialist. Changes take effect immediately.
-              </p>
-
-              <div className="space-y-3">
-                {consentGrants.map((grant) => (
-                  <div key={grant.id} className="p-4 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E]">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-xs text-[#1F1B3A] dark:text-white">{grant.professionalName}</span>
-                      <span className="text-[10px] text-teal-700 dark:text-teal-300 font-semibold">Active Grant</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      {[
-                        { key: 'communication', label: 'Communication' },
-                        { key: 'math', label: 'Math & Cognition' },
-                        { key: 'fineMotor', label: 'Fine Motor' },
-                        { key: 'dressing', label: 'Dressing & ADL' },
-                        { key: 'attention', label: 'Attention' },
-                        { key: 'clinicalNotes', label: 'Clinical Notes' },
-                      ].map((domain) => {
-                        const isGranted = grant.domains[domain.key as keyof typeof grant.domains];
-                        return (
-                          <button
-                            key={domain.key}
-                            onClick={() => updateConsentGrant(grant.id, domain.key as any, !isGranted)}
-                            className={`p-2 rounded-xl text-left rtl:text-right border transition flex justify-between items-center ${
-                              isGranted
-                                ? 'bg-white dark:bg-[#1F1B3A] border-teal-400 text-teal-800 dark:text-teal-200 font-semibold'
-                                : 'bg-gray-100 dark:bg-gray-800 border-gray-300 text-gray-400 line-through'
-                            }`}
-                          >
-                            <span className="text-[11px]">{domain.label}</span>
-                            <span>{isGranted ? '✓' : '×'}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-[#E8E2D9] dark:border-[#2F2952]">
-              <button
-                onClick={() => setShowConsentModal(false)}
-                className="w-full py-3 rounded-xl bg-[#0D9488] text-white font-semibold text-xs shadow-warm"
-              >
-                Save & Enforce Privacy
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* MODAL 2: 60-SECOND DEMO VIDEO */}
       {showVideoModal && (
@@ -1983,7 +1901,7 @@ export const ParentPortal: React.FC = () => {
               <textarea
                 value={practiceNotes}
                 onChange={(e) => setPracticeNotes(e.target.value)}
-                placeholder="e.g. Lama pointed and said 'Where apple' independently on the first try!"
+                placeholder="Describe what your child did during practice"
                 className="w-full text-xs p-3 rounded-xl border border-[#E8E2D9] dark:border-gray-700 bg-[#FAF6F0] dark:bg-gray-800 text-[#1F1B3A] dark:text-white outline-hidden h-20 resize-none"
               />
             </div>
@@ -2146,13 +2064,13 @@ export const ParentPortal: React.FC = () => {
 
             {/* Footer Buttons */}
             <div className="p-3.5 border-t border-[#E8E2D9] dark:border-[#2F2952] flex items-center gap-2">
-              <button
+              {!isServerMode && <button
                 onClick={() => setShowAddTargetHomePractice(true)}
                 className="flex-1 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0B7A70] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <Plus className="w-4 h-4" />
                 <span>Log Home Practice Observation</span>
-              </button>
+              </button>}
 
               <button
                 onClick={() => {
@@ -2505,7 +2423,7 @@ export const ParentPortal: React.FC = () => {
                 <textarea
                   value={hardDayNotes}
                   onChange={(e) => setHardDayNotes(e.target.value)}
-                  placeholder="e.g. Lama was sensitive to bright lights after school..."
+                  placeholder="Describe what happened today"
                   rows={2}
                   className="w-full p-2.5 rounded-xl border border-[#E8E2D9] dark:border-gray-700 bg-[#FAF6F0] dark:bg-gray-800 text-[#1F1B3A] dark:text-white"
                 />

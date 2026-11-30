@@ -6,32 +6,51 @@ type Gate = 'checking' | 'login' | 'demo' | 'server';
 interface AuthContextType {
   gate: Gate;
   user: AuthUser | null;
+  /** After an administrator signs out: the portal to return to. */
+  returnToAdminSignIn: AdminKind | null;
   token: string | null;
   apiUrl: string;
   /** Staff only: invite codes to give each family. */
   org: PublicOrg | null;
   children_: { id: string; name: string; inviteCode?: string; team?: { id: string; name: string; role: AuthUser['role']; title: string }[] }[];
   /** `expect` is the set of roles the person chose on the welcome page; a different account is turned away. */
-  login: (email: string, password: string, apiUrl: string, expect?: AuthUser['role'][]) => Promise<void>;
-  register: (v: { name: string; email: string; password: string; role: AuthUser['role']; code: string }, apiUrl: string) => Promise<void>;
+  login: (email: string, password: string, apiUrl: string, expect?: AuthUser['role'][], adminKind?: AdminKind) => Promise<AuthNext>;
+  register: (v: { name: string; email: string; password: string; role: AuthUser['role']; code: string }, apiUrl: string) => Promise<AuthNext>;
+  enterCode: (challenge: string, code: string) => Promise<AuthNext>;
+  changeTemporaryPassword: (challenge: string, password: string) => Promise<AuthNext>;
   logout: () => void;
+  /** Signs other devices out; this one carries on with a new session. */
+  changePassword: (current: string, next: string) => Promise<void>;
   useDemo: () => void;
   leaveDemo: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** What still has to happen after the password was accepted. */
+export type AuthNext =
+  | { step: 'done' }
+  | { step: 'pending' } // waiting for an administrator
+  | { step: 'verify' | 'signin' | 'password'; challenge: string };
+
+/** The two administrator portals: the owner of the whole organisation, or the administrator of one centre. */
+export type AdminKind = 'super' | 'centre';
+
 /** The account exists but belongs to another kind of user than the page the person came through. */
 export class RoleMismatch extends Error {
-  constructor(public actual: AuthUser['role']) {
+  constructor(public actual: AuthUser['role'], public adminKind?: AdminKind) {
     super('wrong portal');
   }
 }
 
-interface AuthResponse { token: string; user: AuthUser }
+type AuthResponse =
+  | { step?: undefined; token: string; user: AuthUser }
+  | { step: 'pending'; role: AuthUser['role'] }
+  | { step: 'verify' | 'signin' | 'password'; role: AuthUser['role']; centerId?: string | null; challenge: string };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [gate, setGate] = useState<Gate>(() => (serverConfigured() ? 'checking' : 'demo'));
+  const [returnToAdminSignIn, setReturnToAdminSignIn] = useState<AdminKind | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setTok] = useState<string | null>(null);
   const [org, setOrg] = useState<PublicOrg | null>(null);
@@ -61,29 +80,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, [gate, loadMe]);
 
-  const finish = async (r: AuthResponse) => {
+  const finish = async (r: AuthResponse): Promise<AuthNext> => {
+    if (r.step === 'pending') return { step: 'pending' };
+    if (r.step) return { step: r.step, challenge: r.challenge };
     setToken(r.token);
     await loadMe(r.token);
+    return { step: 'done' };
   };
 
   const value: AuthContextType = {
     gate,
     user,
+    returnToAdminSignIn,
     token,
     apiUrl: getApiUrl(),
     org,
     children_: kids,
-    login: async (email, password, url, expect) => {
+    login: async (email, password, url, expect, adminKind) => {
       setApiUrl(url);
       const r = await api<AuthResponse>('/api/auth/login', { method: 'POST', body: { email, password } });
-      if (expect && !expect.includes(r.user.role)) throw new RoleMismatch(r.user.role);
-      await finish(r);
+      const role = r.step ? r.role : r.user.role;
+      const centre = r.step ? (r.step === 'pending' ? null : r.centerId) : r.user.centerId;
+      // A server that does not say which centre (an older one) gives no answer: never guess "Super Admin" from silence.
+      const kind: AdminKind | undefined = role === 'admin' && centre !== undefined ? (centre ? 'centre' : 'super') : undefined;
+      if ((expect && !expect.includes(role)) || (adminKind && kind && kind !== adminKind)) throw new RoleMismatch(role, kind);
+      return finish(r);
     },
     register: async (v, url) => {
       setApiUrl(url);
-      await finish(await api<AuthResponse>('/api/auth/register', { method: 'POST', body: v }));
+      return finish(await api<AuthResponse>('/api/auth/register', { method: 'POST', body: v }));
+    },
+    enterCode: async (challenge, code) => finish(await api<AuthResponse>('/api/auth/code', { method: 'POST', body: { challenge, code } })),
+    changeTemporaryPassword: async (challenge, password) => finish(await api<AuthResponse>('/api/auth/change-temporary-password', {
+      method: 'POST', body: { challenge, password },
+    })),
+    changePassword: async (current, next) => {
+      const r = await api<{ token: string }>('/api/me/password', { method: 'POST', token, body: { current, next } });
+      setToken(r.token);
+      setTok(r.token);
     },
     logout: () => {
+      setReturnToAdminSignIn(user?.role === 'admin' ? (user.centerId ? 'centre' : 'super') : null);
       setToken(null);
       setUser(null);
       setTok(null);

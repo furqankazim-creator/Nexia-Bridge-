@@ -10,12 +10,15 @@ import {
   ShieldCheck, 
   Check, 
   ArrowLeft,
-  Lock
+  Lock,
+  Crown,
+  Building2,
+  ClipboardCheck
 } from 'lucide-react';
 
 interface LaunchProps {
   /** Real system: a role card leads to that role's sign-in page instead of opening a practice portal. */
-  onChoose?: (r: RoleType) => void;
+  onChoose?: (r: RoleType, adminKind?: 'super' | 'centre') => void;
   onSignIn?: () => void;
   onCreate?: () => void;
   /** Practice version: no account creation. */
@@ -28,7 +31,7 @@ export const LaunchScreen: React.FC<LaunchProps> = ({ onChoose, onSignIn, onCrea
 
   const isAr = language === 'ar';
 
-  const selectRole = (r: RoleType) => (onChoose ? onChoose(r) : setRole(r));
+  const selectRole = (r: RoleType, adminKind?: 'super' | 'centre') => (onChoose ? onChoose(r, adminKind) : setRole(r));
 
   return (
     <div className="min-h-full bg-[#FBF7F2] dark:bg-[#14122B] flex flex-col justify-between p-4 sm:p-6 md:p-10 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(env(safe-area-inset-bottom)+1rem)] max-w-md md:max-w-5xl w-full mx-auto relative overflow-hidden transition-colors">
@@ -193,10 +196,10 @@ export const LaunchScreen: React.FC<LaunchProps> = ({ onChoose, onSignIn, onCrea
                   </div>
                   <div>
                     <h3 className="font-heading font-semibold text-[#1F1B3A] dark:text-white group-hover:text-[#334155] transition">
-                      {isAr ? 'مشرف أو مدير' : 'Supervisor or admin'}
+                      {isAr ? 'إدارة أو إشراف' : 'Admin or supervisor'}
                     </h3>
                     <p className="text-xs text-[#6B6785] dark:text-[#8E8AAB]">
-                      {isAr ? 'اعتماد الأهداف، متابعة الكادر والامتثال' : 'Clinical review, caseload & org control'}
+                      {isAr ? 'المدير العام، مدير المركز أو المشرف' : 'Super Admin, Centre Admin or Supervisor'}
                     </p>
                   </div>
                 </div>
@@ -307,37 +310,28 @@ export const LaunchScreen: React.FC<LaunchProps> = ({ onChoose, onSignIn, onCrea
             {subPicker === 'supervisor_admin' && (
               <div className="space-y-3">
                 <p className="text-sm font-semibold text-[#6B6785] dark:text-[#8E8AAB] mb-2">
-                  {isAr ? 'اختر الدور الإداري أو الإشرافي:' : 'Select supervisor or admin:'}
+                  {isAr ? 'اختر دورك:' : 'Select your role:'}
                 </p>
-                <button
-                  onClick={() => selectRole('supervisor')}
-                  className="w-full bg-white dark:bg-[#1F1B3A] border-2 border-slate-200 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between text-left rtl:text-right shadow-card hover:border-slate-500 transition"
-                >
-                  <div>
-                    <h3 className="font-heading font-semibold text-[#1F1B3A] dark:text-white">
-                      {isAr ? 'المشرف الإكلينيكي' : 'Clinical Supervisor'}
-                    </h3>
-                    <p className="text-xs text-[#6B6785] dark:text-[#8E8AAB]">
-                      {isAr ? 'اعتماد معايير الإتقان، جودة الجلسات وتوافق IOA' : 'Review queue, mastery criteria sign-off & fidelity'}
-                    </p>
-                  </div>
-                  <div className="w-3 h-3 rounded-full bg-[#334155]"></div>
-                </button>
-
-                <button
-                  onClick={() => selectRole('admin')}
-                  className="w-full bg-white dark:bg-[#1F1B3A] border-2 border-slate-300 dark:border-slate-800 p-4 rounded-2xl flex items-center justify-between text-left rtl:text-right shadow-card hover:border-slate-700 transition"
-                >
-                  <div>
-                    <h3 className="font-heading font-semibold text-[#1F1B3A] dark:text-white">
-                      {isAr ? 'مدير المنشأة' : 'Clinic / Organization Admin'}
-                    </h3>
-                    <p className="text-xs text-[#6B6785] dark:text-[#8E8AAB]">
-                      {isAr ? 'إدارة الكادر، مصفوفة الصلاحيات وسجل الامتثال' : 'Staff roles, child assignments & PDPL audit log'}
-                    </p>
-                  </div>
-                  <div className="w-3 h-3 rounded-full bg-[#0F172A]"></div>
-                </button>
+                {([
+                  { key: 'super', role: 'admin', kind: 'super', Icon: Crown, tone: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200', title: isAr ? 'المدير العام' : 'Super Admin', text: isAr ? 'المالك: جميع المراكز والكادر والفوترة والإعدادات' : 'The owner: all centres, staff, billing and settings' },
+                  // The practice version has one organisation-wide administrator only.
+                  ...(demo ? [] : [{ key: 'centre', role: 'admin', kind: 'centre', Icon: Building2, tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-200', title: isAr ? 'مدير المركز' : 'Centre Admin', text: isAr ? 'كادر مركزك وأطفاله وفواتيره' : 'Your centre’s staff, children and invoices' }]),
+                  { key: 'supervisor', role: 'supervisor', kind: undefined, Icon: ClipboardCheck, tone: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200', title: isAr ? 'المشرف الإكلينيكي' : 'Supervisor', text: isAr ? 'اعتماد الأهداف ومراجعة الجلسات ومتابعة الأخصائيين' : 'Approve goals, review sessions and observe therapists' },
+                ] as const).map(({ key, role: picked, kind, Icon, tone, title, text }) => (
+                  <button
+                    key={key}
+                    data-testid={`role-${key}`}
+                    onClick={() => selectRole(picked as RoleType, kind as 'super' | 'centre' | undefined)}
+                    className="w-full bg-white dark:bg-[#1F1B3A] border-2 border-[#E8E2D9] dark:border-[#38325E] p-4 rounded-2xl flex items-center gap-3 text-left rtl:text-right shadow-card hover:border-[#4F46E5] hover:shadow-warm transition"
+                  >
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${tone}`}><Icon className="w-5 h-5" aria-hidden="true" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-heading font-semibold text-[#1F1B3A] dark:text-white">{title}</span>
+                      <span className="block text-xs text-[#6B6785] dark:text-[#8E8AAB]">{text}</span>
+                    </span>
+                    <ChevronRight className="w-5 h-5 shrink-0 text-[#6B6785] rtl:rotate-180" aria-hidden="true" />
+                  </button>
+                ))}
               </div>
             )}
           </div>

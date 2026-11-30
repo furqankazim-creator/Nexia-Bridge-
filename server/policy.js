@@ -39,6 +39,8 @@ const sharedWith = (d, role) => {
 
 /** Which collections exist and who may read/write them. Everything not listed is rejected. */
 export const POLICY = {
+  // The tools and measures chosen for a child's datasheet, one record per child and discipline.
+  sessionPlans: { read: 'staff', write: 'staff' },
   // Clinical, staff only (ABC events are raw clinical observations)
   abcRecords: { read: 'staff', write: 'staff' },
   // Parents may read these, only staff may change them
@@ -56,13 +58,15 @@ export const POLICY = {
   otSensory: { read: 'all', write: 'staff' },
   targets: { read: 'all', write: 'staff' },
   // Supervision. Clinical team only; families never see any of it.
-  caseNotes: { read: 'staff', write: 'staff' },
-  observations: { read: 'staff', write: 'staff' },
+  // The team reads case notes; only a supervisor writes them.
+  caseNotes: { read: 'staff', write: 'supervisor' },
+  // A therapist sees only the observations about themselves, and may only mark them as read (see app.js).
+  observations: { read: 'staff', write: 'supervisor', staffVisible: (d, user) => user.role === 'supervisor' || (!!d && d.therapistName === user.name) },
   // A supervisor asks the administrator to change a case's team. The administrator may only answer it.
-  teamRequests: { read: 'staff', write: 'staff', adminFields: ['status', 'adminNote', 'resolvedAt', 'resolvedBy'] },
+  teamRequests: { read: 'staff', write: 'supervisor', adminFields: ['status', 'adminNote', 'resolvedAt', 'resolvedBy'] },
   // Organisation-wide libraries (childId is always "org"): templates and saved reports.
   templates: { read: 'staff', write: 'staff', org: true },
-  reports: { read: 'staff', write: 'staff', org: true },
+  reports: { read: 'staff', write: 'supervisor', org: true },
   savedSessions: { read: 'all', write: 'staff' },
   // Parents read tasks and may only tick them off (done / doneAt / parentNote)
   homeTasks: { read: 'all', write: 'staff', parentFields: ['done', 'doneAt', 'parentNote'] },
@@ -106,7 +110,7 @@ export const accessMatrix = () =>
     parentRead: p.read === 'all' && (p.parentVisible ? 'some' : 'yes') || 'no',
     parentWrite: p.parentFields ? 'limited' : p.write === 'all' || p.write === 'parent' ? 'yes' : 'no',
     clinicalRead: p.staffVisible ? 'some' : 'yes',
-    clinicalWrite: p.write === 'parent' ? 'no' : 'yes',
+    clinicalWrite: p.write === 'parent' ? 'no' : p.write === 'supervisor' ? 'limited' : 'yes', // limited: supervisors only
     adminRead: ADMIN_READ.has(col) ? (col === 'savedSessions' || col === 'bips' ? 'summary' : 'yes') : 'no',
     adminWrite: p.adminFields ? 'limited' : 'no',
   }));

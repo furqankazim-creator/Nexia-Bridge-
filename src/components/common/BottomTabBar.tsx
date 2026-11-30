@@ -42,7 +42,7 @@ export const BottomTabBar: React.FC = () => {
     if (role === 'supervisor' && id === 'Review') return waitingReview;
     if (role === 'supervisor' && id === 'Children') return unreadFor('contact-circle');
     if (role === 'admin' && id === 'Home') return openRequests;
-    if (['behavior', 'speech', 'ot', 'remedial'].includes(role) && id === 'Today') return feedback;
+    if (['behavior', 'speech', 'ot', 'remedial', 'teacher'].includes(role) && id === 'Today') return feedback;
     return 0;
   };
 

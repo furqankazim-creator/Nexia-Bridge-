@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { Setting, User } from './models.js';
+import { FIRST_OWNER_ID, Setting, User } from './models.js';
 
 /** Organisation-wide settings. Stored as one document; anything missing falls back to these defaults. */
 export const DEFAULTS = {
-  name: 'Al-Amal Development Center',
+  name: 'Nexia Bridge',
   plan: { name: 'Clinic Multidisciplinary Pro', seats: 20, billingCycle: 'annual', billedOn: '2026-10', renewalDate: '2027-10-15', status: 'active' },
   access: { staffSelfRegistration: true, familySignup: true },
   policy: { requireGoalApproval: true, parentMessaging: true, integrityMin: 80, ioaMin: 80, observationDays: 30, stalledDays: 14 },
@@ -19,7 +19,9 @@ const merge = (a, b) => ({
 
 export async function getSettings() {
   const doc = await Setting.findById('org');
-  return merge(DEFAULTS, doc?.data ?? {});
+  if (doc?.data?.name) return merge(DEFAULTS, doc.data);
+  const owner = await User.findById(FIRST_OWNER_ID, 'setupOrganisationName').lean();
+  return merge(DEFAULTS, { ...doc?.data, name: owner?.setupOrganisationName || DEFAULTS.name });
 }
 export async function saveSettings(next) {
   await Setting.findOneAndUpdate({ _id: 'org' }, { $set: { data: next } }, { upsert: true });
@@ -27,7 +29,7 @@ export async function saveSettings(next) {
 }
 
 /** Staff accounts that use a licence seat: clinical and teaching staff that are switched on. */
-export const seatsUsed = () => User.countDocuments({ role: { $nin: ['parent', 'admin'] }, disabled: { $ne: true } });
+export const seatsUsed = () => User.countDocuments({ role: { $nin: ['parent', 'admin'] }, disabled: { $ne: true }, pending: { $ne: true } });
 
 /** The part of the settings every signed-in person may see. */
 export const publicOrg = (s) => ({ name: s.name, requireGoalApproval: s.policy.requireGoalApproval, parentMessaging: s.policy.parentMessaging, integrityMin: s.policy.integrityMin, ioaMin: s.policy.ioaMin, observationDays: s.policy.observationDays, stalledDays: s.policy.stalledDays });

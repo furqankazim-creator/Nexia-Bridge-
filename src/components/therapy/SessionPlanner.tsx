@@ -35,6 +35,14 @@ export const SessionPlanner: React.FC<Props> = ({ role, onSaved }) => {
   const [procedureIds, setProcedureIds] = useState<string[]>(stored.procedureIds);
   const [measureIds, setMeasureIds] = useState<string[]>(stored.measureIds);
   const [childMenuOpen, setChildMenuOpen] = useState(false);
+  // The saved plan can arrive from the server, or the child can change, while this screen is open.
+  const version = `${activeChild.id}|${role}|${stored.updatedAt}`;
+  const [shownVersion, setShownVersion] = useState(version);
+  if (shownVersion !== version) {
+    setShownVersion(version);
+    setProcedureIds(stored.procedureIds);
+    setMeasureIds(stored.measureIds);
+  }
 
   const toggle = (list: string[], setList: (v: string[]) => void, id: string) =>
     setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ApprovedTemplates } from '../common/ApprovedTemplates';
 import { useApp } from '../../context/AppContext';
 import { procedureName, measureName } from '../../data/planConfig';
 import { SessionPlanner } from '../therapy/SessionPlanner';
@@ -67,7 +68,8 @@ export const BehaviorPortal: React.FC = () => {
     getSessionPlan,
     showNotification,
     triggerConfetti,
-    sendMessage
+    sendMessage,
+    isServerMode
   } = useApp();
 
   const isAr = language === 'ar';
@@ -84,16 +86,16 @@ export const BehaviorPortal: React.FC = () => {
 
   // SOAP Notes State matching client screenshot with pre-filled session & object-location data
   const [soapSubjective, setSoapSubjective] = useState(
-    'Ahmed arrived alert, regulated and cooperative. Maintained calm demeanor and sustained joint attention during tabletop tasks.'
+    isServerMode ? '' : 'Ahmed arrived alert, regulated and cooperative. Maintained calm demeanor and sustained joint attention during tabletop tasks.'
   );
   const [soapObjective, setSoapObjective] = useState(
-    'Object-Location & Receptive Identification Task: 8/10 independent trials (80% accuracy). Latency: 1.8s avg. Touch target on table: 88% mastery. Frequency: 4 correct spontaneous mands. Rate: 0.4 resp/min. Cold Probe: 2/3 (+, +, -). Treatment Integrity: 95%.'
+    isServerMode ? '' : 'Object-Location & Receptive Identification Task: 8/10 independent trials (80% accuracy). Latency: 1.8s avg. Touch target on table: 88% mastery. Frequency: 4 correct spontaneous mands. Rate: 0.4 resp/min. Cold Probe: 2/3 (+, +, -). Treatment Integrity: 95%.'
   );
   const [soapAssessment, setSoapAssessment] = useState(
-    'Demonstrated steady acquisition on object-location spatial prepositions (in, on, under). Response persistence maintained under VR-3 schedule. Met criterion threshold for 3D items with fading gestural prompts.'
+    isServerMode ? '' : 'Demonstrated steady acquisition on object-location spatial prepositions (in, on, under). Response persistence maintained under VR-3 schedule. Met criterion threshold for 3D items with fading gestural prompts.'
   );
   const [soapPlan, setSoapPlan] = useState(
-    'Advance object-location tasks to 3-step spatial placements in natural settings. Fade gestural prompting to 4-second latency delay. Train caregivers on Differential Reinforcement of Alternative behavior (DRA) for home carryover.'
+    isServerMode ? '' : 'Advance object-location tasks to 3-step spatial placements in natural settings. Fade gestural prompting to 4-second latency delay. Train caregivers on Differential Reinforcement of Alternative behavior (DRA) for home carryover.'
   );
   const [isAutoDrafting, setIsAutoDrafting] = useState(false);
 
@@ -115,7 +117,7 @@ export const BehaviorPortal: React.FC = () => {
     .map(x => x.summary.percentIndependent as number);
 
   // All live datasheet state (trials, timers, intervals, IOA, integrity...) lives in the hook.
-  const ds = useBehaviorDatasheet(scoreHistory);
+  const ds = useBehaviorDatasheet(scoreHistory, undefined, { sample: !isServerMode, scopeKey: activeChild.id });
   const plan = { procedureIds: selectedProcedures, measureIds: selectedMeasures };
   const percentIndependent = ds.percentIndependent;
   const frequencyCount = ds.s.frequency;
@@ -123,6 +125,18 @@ export const BehaviorPortal: React.FC = () => {
 
   // Notes state
   const [sessionNotes, setSessionNotes] = useState('');
+
+  const [noteChild, setNoteChild] = useState(activeChild.id);
+  if (noteChild !== activeChild.id) {
+    setNoteChild(activeChild.id);
+    setSessionNotes('');
+    if (isServerMode) {
+      setSoapSubjective('');
+      setSoapObjective('');
+      setSoapAssessment('');
+      setSoapPlan('');
+    }
+  }
 
   const buildSessionPayload = (notes: string) => ({
     childId: activeChild.id,
@@ -182,7 +196,7 @@ export const BehaviorPortal: React.FC = () => {
   const buildReportText = () => {
     const ioa = ds.ioaPercent !== null && (ds.s.ioaOn || selectedMeasures.includes('ioa')) ? ds.ioaPercent + '%' : 'N/A';
     const head = `NEXIA BRIDGE CLINICAL SESSION REPORT
-Child: ${activeChild.name} (${activeChild.age} yrs)
+Child: ${activeChild.name}${activeChild.age ? ` (${activeChild.age} yrs)` : ''}
 Clinician: ${currentUserName} (BCBA)
 Target: ${behaviorTarget.name}
 Performance: ${percentIndependent}% Independent (${ds.scoredCount} trials scored)
@@ -249,7 +263,7 @@ Notes: ${sessionNotes}`;
   const handleAutoDraftSoap = () => {
     setIsAutoDrafting(true);
     setTimeout(() => {
-      setSoapSubjective(
+      if (!isServerMode) setSoapSubjective(
         `${activeChild.name} arrived alert, well-regulated and cooperative. Maintained focused engagement and demonstrated calm demeanor during task demands.`
       );
       const parts: string[] = [];
@@ -270,14 +284,14 @@ Notes: ${sessionNotes}`;
       if ((ds.s.ioaOn || selectedMeasures.includes('ioa')) && ds.ioaPercent !== null) parts.push(`IOA agreement: ${ds.ioaPercent}%.`);
       if (selectedMeasures.includes('treatment_integrity') && ds.integrityPercent !== null) parts.push(`Treatment integrity: ${ds.integrityPercent}%.`);
       setSoapObjective(parts.length ? parts.join(' ') : 'No datasheet measures recorded yet for this session.');
-      setSoapAssessment(
+      if (!isServerMode) setSoapAssessment(
         `Robust receptive acquisition observed on object-location tasks. ${activeChild.name} demonstrated steady progress in spatial preposition discernment (in, on, under) with fading gestural prompts on VR-3 reinforcement schedule.`
       );
-      setSoapPlan(
+      if (!isServerMode) setSoapPlan(
         'Advance object-location targets to 3-step spatial placements in natural therapy and classroom settings. Fade gestural prompting to 4-second latency delay. Train caregivers on Differential Reinforcement of Alternative behavior (DRA) for home carryover.'
       );
       setIsAutoDrafting(false);
-      showNotification(isAr ? 'تم إنشاء المسودة الإكلينيكية تلقائياً من بيانات الجلسة السلوكية' : 'Clinical SOAP notes auto-synthesized from latest behavior & object-location metrics!');
+      showNotification(isServerMode ? (isAr ? 'تمت صياغة قسم القياسات من بياناتك المسجلة.' : 'Objective section drafted from your recorded data.') : isAr ? 'تم إنشاء المسودة الإكلينيكية تلقائياً من بيانات الجلسة السلوكية' : 'Clinical SOAP notes auto-synthesized from latest behavior & object-location metrics!');
     }, 400);
   };
 
@@ -326,6 +340,7 @@ Notes: ${sessionNotes}`;
         </button>
 
       </div>
+      <ApprovedTemplates />
       <SoapArchive
         sessions={savedSessions.filter(s => s.role === 'behavior' && s.childId === activeChild.id)}
         childName={activeChild.name}
@@ -364,12 +379,12 @@ Notes: ${sessionNotes}`;
         <div className="grid grid-cols-2 gap-3 text-xs p-3.5 bg-[#FAF6F0] dark:bg-[#252044] rounded-2xl border border-[#E8E2D9] dark:border-[#38325E]">
           <div>
             <span className="text-[#6B6785] block">{isAr ? 'الطفل:' : 'Child:'}</span>
-            <span className="font-bold text-[#1F1B3A] dark:text-white">{activeChild.name} ({activeChild.age} yrs)</span>
+            <span className="font-bold text-[#1F1B3A] dark:text-white">{activeChild.name}{activeChild.age ? ` (${activeChild.age} yrs)` : ''}</span>
             <span className="text-[10px] text-[#6B6785] block">{activeChild.diagnosis}</span>
           </div>
           <div>
             <span className="text-[#6B6785] block">{isAr ? 'الأخصائي المعالج:' : 'Therapist (BCBA):'}</span>
-            <span className="font-bold text-[#1F1B3A] dark:text-white">Dr. Tareq Hassan</span>
+            <span className="font-bold text-[#1F1B3A] dark:text-white">{currentUserName}</span>
             <span className="text-[10px] text-[#0F766E] font-medium block">Board Certified Behavior Analyst</span>
           </div>
         </div>
@@ -562,7 +577,9 @@ Notes: ${sessionNotes}`;
           onClose={() => setEditingTarget(undefined)}
           onDelete={editingTarget ? () => { deleteTarget(editingTarget.id); setEditingTarget(undefined); } : undefined}
           onSave={(v) => {
-            const criterion = `${v.criterionThreshold}% across ${v.sessionsRequired} sessions`;
+            // Keep the goal's own wording unless the numbers changed: new wording would ask for approval again.
+            const kept = !!editingTarget && v.criterionThreshold === editingTarget.criterionThreshold && v.sessionsRequired === (Number(/across\s+(\d+)/i.exec(editingTarget.masteryCriterion)?.[1]) || 3);
+            const criterion = kept ? editingTarget!.masteryCriterion : `${v.criterionThreshold}% across ${v.sessionsRequired} sessions`;
             if (editingTarget) {
               updateTarget(editingTarget.id, {
                 name: v.name, domain: v.domain, operationalDefinition: v.operationalDefinition,

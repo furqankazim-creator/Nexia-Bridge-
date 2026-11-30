@@ -1,6 +1,9 @@
+import { ROLE_TITLE } from '../../utils/threads';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { api, getToken } from '../../api/client';
+import { ChangePassword } from './ChangePassword';
 import { OWN_THREAD } from '../../utils/threads';
 import { RoleType } from '../../types';
 import { 
@@ -48,7 +51,22 @@ export const SettingsModal: React.FC = () => {
 
   if (!isSettingsOpen) return null;
 
-  const handleExportData = () => {
+  const handleExportData = async () => {
+    if (isServerMode) {
+      try {
+        const data = await api('/api/me/export', { token: getToken() });
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'nexia-my-data.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showNotification(isAr ? 'تم تنزيل ملف بياناتك.' : 'Your data file was downloaded.');
+      } catch {
+        showNotification(isAr ? 'تعذر تصدير البيانات. تحقق من الاتصال.' : 'Could not export your data. Check your connection.');
+      }
+      return;
+    }
     showNotification(isAr ? 'تم تصدير ملف بيانات الطفل المشفرة بنجاح (JSON/PDF)' : "Exported child's encrypted clinical & school record (Saudi PDPL compliant)");
   };
 
@@ -81,6 +99,7 @@ export const SettingsModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+          {isServerMode && <ChangePassword isAr={isAr} />}
           {/* Dynamic User Profile Card based on Active Portal Role */}
           {(() => {
             const roleProfiles: Record<RoleType, { name: string; title: string; email: string; avatar: string; bg: string; text: string; detail: string }> = {
@@ -101,7 +120,7 @@ export const SettingsModal: React.FC = () => {
                   name: authUser.name,
                   email: authUser.email,
                   avatar: authUser.name.trim().charAt(0).toUpperCase() || '?',
-                  title: authUser.title || demoProfile.title,
+                  title: authUser.title || ROLE_TITLE[authUser.role]?.en || (authUser.role === 'admin' ? 'Administrator' : 'Parent'),
                   detail: [authUser.centerName, authUser.phone].filter(Boolean).join(' · ') || (authUser.role === 'parent' ? `Parent of ${activeChild.name}` : 'Nexia Bridge'),
                 }
               : demoProfile;

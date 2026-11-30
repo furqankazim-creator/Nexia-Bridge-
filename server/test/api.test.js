@@ -5,7 +5,8 @@ import path from 'node:path';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app.js';
-import { Child } from '../models.js';
+import bcrypt from 'bcryptjs';
+import { Child, User } from '../models.js';
 
 let mongod, server, base;
 const STAFF = 'STAFF-TEST-CODE';
@@ -20,7 +21,7 @@ before(async () => {
     const c = await Child.create({ _id: id, name, inviteCode: id === 'child-a' ? 'AAAA1111' : 'BBBB2222' });
     codes[id] = c.inviteCode;
   }
-  server = createApp({ jwtSecret: 'test-secret-test-secret-123', staffInviteCode: STAFF, adminInviteCode: 'ADMIN-TEST-CODE', authLimit: 10000 }).listen(0);
+  server = createApp({ jwtSecret: 'test-secret-test-secret-123', staffInviteCode: STAFF, authLimit: 10000, staffApproval: false }).listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => {
@@ -248,11 +249,11 @@ test('OT task analyses and sensory log: parents read, never write', async () => 
 let admin, supervisor;
 const patch = (token, url, body) => call('PATCH', url, body, token);
 
-test('admin accounts need their own code: the staff code is not enough', async () => {
-  assert.equal((await register({ name: 'Sneaky', email: 'sneak@x.com', role: 'admin', code: STAFF })).status, 403, 'staff code must not make an admin');
-  assert.equal((await register({ name: 'Sneaky', email: 'sneak@x.com', role: 'admin', code: 'admin-test-code' })).status, 403, 'codes are case-sensitive');
-  admin = await register({ name: 'Admin Amal', email: 'amal@x.com', role: 'admin', code: 'ADMIN-TEST-CODE' });
-  assert.equal(admin.status, 201);
+test('administrators are provisioned outside public registration', async () => {
+  assert.equal((await register({ name: 'Sneaky', email: 'sneak@x.com', role: 'admin', code: STAFF })).status, 403);
+  await User.create({ name: 'Admin Amal', email: 'amal@x.com', role: 'admin', childIds: ['child-a', 'child-b'], passwordHash: await bcrypt.hash('password123', 12) });
+  admin = await call('POST', '/api/auth/login', { email: 'amal@x.com', password: 'password123' });
+  assert.equal(admin.status, 200);
   assert.deepEqual(admin.body.user.childIds.sort(), ['child-a', 'child-b']);
   supervisor = await register({ name: 'Dr Rebecca', email: 'rebecca@x.com', role: 'supervisor', code: STAFF });
   assert.equal(supervisor.status, 201);
@@ -400,29 +401,57 @@ test('admin creates centres by type; names and types are validated', async () =>
   const A = admin.body.token;
   assert.equal((await post(A, '/api/admin/centers', { name: 'X', type: 'clinic' })).status, 400);
   assert.equal((await post(A, '/api/admin/centers', { name: 'Hospital', type: 'hospital' })).status, 400);
-  cA = (await post(A, '/api/admin/centers', { name: 'Riyadh Speech Center', type: 'speech_therapy' })).body.center;
+  const centreDetails = {
+    city: 'Riyadh', address: '12 Centre Street', contactRole: 'supervisor',
+    contactName: 'Sam Coordinator', contactEmail: 'sam@example.com', contactPhone: '+966 11 555 0100',
+  };
+  assert.equal((await post(A, '/api/admin/centers', { name: 'Invalid contact', type: 'clinic', contactEmail: 'broken' })).status, 400);
+  cA = (await post(A, '/api/admin/centers', { name: 'Riyadh Speech Center', type: 'speech_therapy', ...centreDetails })).body.center;
   cB = (await post(A, '/api/admin/centers', { name: 'Jeddah Clinic', type: 'clinic' })).body.center;
   assert.equal(cA.type, 'speech_therapy');
-  assert.equal((await call('GET', '/api/admin/centers', null, A)).body.centers.length, 2);
+  const saved = (await call('GET', '/api/admin/centers', null, A)).body.centers;
+  assert.equal(saved.length, 2);
+  assert.deepEqual(saved.find((centre) => centre.id === cA.id), { id: cA.id, name: cA.name, type: cA.type, archived: false, ...centreDetails });
+  const changed = await patch(A, '/api/admin/centers/' + cA.id, { address: '18 Centre Street', contactPhone: '' });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.center.address, '18 Centre Street');
+  assert.equal(changed.body.center.contactPhone, '');
+  assert.equal(changed.body.center.contactEmail, centreDetails.contactEmail);
   assert.equal((await call('GET', '/api/admin/centers', null, therapist.body.token)).status, 403, 'staff cannot manage centres');
 });
 
 test('admin creates accounts with a role, centre and linked children', async () => {
   const A = admin.body.token;
-  const a = await post(A, '/api/admin/children', { name: 'Noor Test', centerId: cA.id });
+  assert.equal((await post(A, '/api/admin/children', { name: 'Invalid birth date', dateOfBirth: '2020-02-31' })).status, 400);
+  const a = await post(A, '/api/admin/children', {
+    name: 'Noor Test', centerId: cA.id, preferredName: 'Noor', dateOfBirth: '2018-05-10', enrolmentDate: '2025-04-01',
+  });
   assert.equal(a.status, 201);
   assert.equal(a.body.child.centerId, cA.id);
   const kid = a.body.child.id;
+  assert.equal(a.body.child.dateOfBirth, '2018-05-10');
+  const changedChild = await patch(A, '/api/admin/children/' + kid, { preferredName: 'Nori' });
+  assert.equal(changedChild.body.child.preferredName, 'Nori');
+  assert.equal(changedChild.body.child.enrolmentDate, '2025-04-01');
+  assert.equal((await patch(A, '/api/admin/children/' + kid, { enrolmentDate: '2010-01-01' })).status, 400);
   assert.equal((await post(A, '/api/admin/users', { name: 'Slp One', email: 'slp@x.com', password: 'short', role: 'speech' })).status, 400);
-  const u = await post(A, '/api/admin/users', { name: 'Slp One', email: 'SLP@x.com', password: 'password123', role: 'speech', centerId: cA.id, childIds: [kid] });
+  const u = await post(A, '/api/admin/users', {
+    name: 'Slp One', email: 'SLP@x.com', password: 'password123', role: 'speech', centerId: cA.id, childIds: [kid],
+    specialty: 'Early language', registrationNumber: 'SLP-0123', registrationAuthority: 'Example Registration Board',
+  });
   assert.equal(u.status, 201);
   assert.equal(u.body.user.centerId, cA.id);
+  assert.equal(u.body.user.registrationNumber, 'SLP-0123');
+  assert.equal(u.body.user.registrationAuthority, 'Example Registration Board');
   assert.ok(!JSON.stringify(u.body).includes('passwordHash'));
   assert.equal((await post(A, '/api/admin/users', { name: 'Dup', email: 'slp@x.com', password: 'password123', role: 'speech' })).status, 409);
   // the new account can sign in and reaches exactly its child
   const login = await call('POST', '/api/auth/login', { email: 'slp@x.com', password: 'password123' });
   assert.equal(login.status, 200);
   assert.deepEqual(login.body.user.childIds, [kid]);
+  assert.equal(login.body.user.registrationNumber, undefined);
+  const assigned = await call('GET', '/api/me', null, login.body.token);
+  assert.equal(assigned.body.children[0].dateOfBirth, undefined);
   // a parent needs a child; staff cannot be linked to a child of another centre
   assert.equal((await post(A, '/api/admin/users', { name: 'Par', email: 'par@x.com', password: 'password123', role: 'parent' })).status, 400);
   assert.equal((await post(A, '/api/admin/users', { name: 'Slp Two', email: 'slp2@x.com', password: 'password123', role: 'speech', centerId: cB.id, childIds: [kid] })).status, 400, 'cross-centre link refused');
@@ -430,6 +459,10 @@ test('admin creates accounts with a role, centre and linked children', async () 
   assert.equal(p.status, 201);
   // edit: rename, change role, deactivate
   const id = u.body.user.id;
+  const changedStaff = await patch(A, '/api/admin/users/' + id, { specialty: 'Speech and language', registrationNumber: '' });
+  assert.equal(changedStaff.body.user.specialty, 'Speech and language');
+  assert.equal(changedStaff.body.user.registrationNumber, '');
+  assert.equal(changedStaff.body.user.registrationAuthority, 'Example Registration Board');
   const e = await patch(A, '/api/admin/users/' + id, { name: 'Slp Renamed', role: 'ot' });
   assert.equal(e.body.user.role, 'ot');
   assert.equal(e.body.user.name, 'Slp Renamed');
@@ -569,7 +602,7 @@ test('organisation settings: plan and seats are enforced, sign-up switches and s
   assert.equal((await patch(scoped, '/api/admin/settings', { name: 'Hacked' })).status, 403);
   assert.equal((await patch(A, '/api/admin/settings', { plan: { seats: 0 } })).status, 400);
   assert.equal((await patch(A, '/api/admin/settings', { plan: { renewalDate: 'soon' } })).status, 400);
-  assert.equal((await call('GET', '/api/me', null, parent.body.token)).body.org.name, 'Al-Amal Development Center');
+  assert.equal((await call('GET', '/api/me', null, parent.body.token)).body.org.name, 'Nexia Bridge');
 
   // seats: cannot go below what is in use; at the limit new staff are refused
   const used = g.body.seatsUsed;
@@ -611,8 +644,9 @@ test('organisation settings: plan and seats are enforced, sign-up switches and s
 test('supervision records: privacy, org-wide libraries and the administrator’s answer to a team request', async () => {
   const A = admin.body.token, T = therapist.body.token, P = parent.body.token;
   // observations and case notes are clinical-team only
-  assert.equal((await put(T, 'observations', 'ob1', 'child-a', { id: 'ob1', childId: 'child-a', therapistName: 'Dr Tareq', fidelity: 90 })).status, 200);
-  assert.equal((await put(T, 'caseNotes', 'cn1', 'child-a', { id: 'cn1', childId: 'child-a', text: 'IEP review set' })).status, 200);
+  const lead = (await call('POST', '/api/auth/login', { email: 'rebecca@x.com', password: 'password123' })).body.token;
+  assert.equal((await put(lead, 'observations', 'ob1', 'child-a', { id: 'ob1', childId: 'child-a', therapistName: 'Dr Tareq', fidelity: 90 })).status, 200);
+  assert.equal((await put(lead, 'caseNotes', 'cn1', 'child-a', { id: 'cn1', childId: 'child-a', text: 'IEP review set' })).status, 200);
   const pSync = await sync(P);
   assert.ok(!pSync.records.some((r) => ['observations', 'caseNotes', 'teamRequests'].includes(r.col)), 'parents never receive supervision records');
   assert.equal((await put(P, 'observations', 'ob2', 'child-a', { id: 'ob2' })).status, 403);
@@ -754,4 +788,89 @@ test('chats: threads belong to a role, colleagues get notes only, read marks can
   assert.ok(!(await sync(A)).records.some((r) => r.col === 'readMarks'), 'admin receives no marks');
   assert.equal((await put(P, 'readMarks', mid(therapist, 'contact-bcba'), 'child-a', { contactId: 'contact-bcba' })).status, 400, 'cannot write another person\'s mark');
   assert.equal((await put(P, 'readMarks', mid(parent, 'contact-nope'), 'child-a', { contactId: 'contact-nope' })).status, 400);
+});
+
+test('hardening: security headers, health check, no cross-child leak in export', async () => {
+  const h = await fetch(base + '/api/health');
+  assert.equal(h.status, 200);
+  assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
+  assert.ok(h.headers.get('strict-transport-security'));
+  assert.equal(h.headers.get('x-powered-by'), null);
+
+  const mine = await call('GET', '/api/me/export', null, parent.body.token);
+  assert.equal(mine.status, 200);
+  assert.equal(mine.body.user.email, 'sarah@x.com');
+  assert.ok(!JSON.stringify(mine.body).includes('passwordHash'));
+  assert.ok(mine.body.records.every((r) => r.childId === 'child-a'));
+  assert.equal((await call('GET', '/api/me/export')).status, 401);
+});
+
+test('account deletion: parents only, password required, the account stops working', async () => {
+  const p = await register({ name: 'Leaving', email: 'leaving@x.com', role: 'parent', code: codes['child-a'] });
+  assert.equal((await call('DELETE', '/api/me', { password: 'password123' }, therapist.body.token)).status, 403);
+  assert.equal((await call('DELETE', '/api/me', { password: 'wrong-password' }, p.body.token)).status, 403);
+  assert.equal((await call('DELETE', '/api/me', { password: 'password123' }, p.body.token)).status, 200);
+  assert.equal((await call('GET', '/api/me', null, p.body.token)).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'leaving@x.com', password: 'password123' })).status, 401);
+});
+
+test('session plans are shared with the clinical team only, and notifications belong to one account', async () => {
+  const T = therapist.body.token, S = supervisor.body.token, P = parent.body.token;
+  const plan = { childId: 'child-a', role: 'behavior', procedureIds: ['dtt'], measureIds: ['frequency'], updatedAt: '2026-11-26T10:00:00.000Z' };
+  assert.equal((await put(T, 'sessionPlans', 'child-a:behavior', 'child-a', plan)).status, 200);
+  assert.deepEqual((await sync(S)).records.find((r) => r.col === 'sessionPlans').data.measureIds, ['frequency']);
+  assert.ok(!(await sync(P)).records.some((r) => r.col === 'sessionPlans'), 'families do not receive plans');
+  assert.equal((await put(P, 'sessionPlans', 'child-a:behavior', 'child-a', plan)).status, 403);
+
+  const mine = [{ id: 'n-1', title: 'Home task', description: 'x', timestamp: 'Just now', type: 'session', read: true, at: '2026-11-26T10:00:00.000Z', extra: 'dropped' }];
+  assert.equal((await call('PUT', '/api/me/notifications', { notifications: mine }, P)).status, 200);
+  const got = (await call('GET', '/api/me/notifications', null, P)).body.notifications;
+  assert.equal(got[0].read, true);
+  assert.equal(got[0].extra, undefined);
+  assert.deepEqual((await call('GET', '/api/me/notifications', null, T)).body.notifications, [], 'not visible to anyone else');
+  assert.equal((await call('PUT', '/api/me/notifications', { notifications: 'no' }, P)).status, 400);
+  assert.equal((await call('GET', '/api/me/notifications')).status, 401);
+});
+
+test('passwords: own change needs the current one, and a change or reset ends older sessions', async () => {
+  const email = 'pw@x.com';
+  const first = await register({ name: 'Pw Person', email, role: 'parent', code: codes['child-a'] });
+  assert.equal(first.status, 201);
+  const old = first.body.token;
+  const change = (t, current, next) => call('POST', '/api/me/password', { current, next }, t);
+  assert.equal((await change(old, 'wrong-one', 'newpassword1')).status, 403);
+  assert.equal((await change(old, 'password123', 'short')).status, 400);
+  const done = await change(old, 'password123', 'newpassword1');
+  assert.equal(done.status, 200);
+  assert.equal((await call('GET', '/api/me', null, old)).status, 401, 'the earlier session ends');
+  assert.equal((await call('GET', '/api/me', null, done.body.token)).status, 200);
+  assert.equal((await call('POST', '/api/auth/login', { email, password: 'password123' })).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { email, password: 'newpassword1' })).status, 200);
+
+  const reset = await call('PATCH', `/api/admin/users/${first.body.user.id}`, { password: 'resetpassword1' }, admin.body.token);
+  assert.equal(reset.status, 200);
+  assert.equal((await call('GET', '/api/me', null, done.body.token)).status, 401, 'an administrator reset signs the person out');
+});
+
+test('guessing one account is stopped after ten wrong attempts', async () => {
+  const email = 'guessed@x.com';
+  let last;
+  for (let i = 0; i < 11; i++) last = await call('POST', '/api/auth/login', { email, password: 'nope' + i });
+  assert.equal(last.status, 429);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'sarah@x.com', password: 'password123' })).status, 200, 'other accounts are not affected');
+});
+
+test('broken requests get a client error, and a poller misses nothing while many saves happen at once', async () => {
+  const bad = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+  assert.equal(bad.status, 400);
+  const T = therapist.body.token;
+  const got = new Set();
+  let since = (await sync(T)).latest, done = false;
+  const poll = (async () => { while (!done) { const r = await sync(T, since); r.records.forEach((x) => got.add(x.rid)); since = r.latest; } })();
+  const ids = Array.from({ length: 300 }, (_, i) => `burst-${i}`);
+  for (let i = 0; i < ids.length; i += 60) await Promise.all(ids.slice(i, i + 60).map((id) => put(T, 'reinforcers', id, 'child-a', { id })));
+  done = true;
+  await poll;
+  (await sync(T, since)).records.forEach((x) => got.add(x.rid));
+  assert.equal(ids.filter((id) => !got.has(id)).length, 0);
 });

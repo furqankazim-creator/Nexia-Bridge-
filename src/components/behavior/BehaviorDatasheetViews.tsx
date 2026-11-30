@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useApp } from '../../context/AppContext';
 import { Award, Camera, ChevronDown, Check, Minus, Pause, Play, Plus, Save, Share2, Sliders } from 'lucide-react';
 import { procedureName, measureName, PLAN_CONFIG } from '../../data/planConfig';
 import { downscaleImage } from '../../utils/image';
@@ -249,6 +250,7 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
   beforeSave,
 }) => {
   const { s, set } = ds;
+  const { isServerMode } = useApp();
   const t = (en: string, ar: string) => (isAr ? ar : en);
   const feedbackCount = useSupervisorFeedback().total;
   const has = (id: string) => plan.measureIds.includes(id);
@@ -1197,13 +1199,13 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
           <p className="text-sm text-[#5C706C] dark:text-[#A5A0C2] mt-1">
             {isMain ? `${t('Built from your chosen procedures and measures.', 'مبنية من الإجراءات وطرق القياس التي اخترتها.')} ` : ''}
             {sampleNote}{' '}
-            <button
+            {!isServerMode && <button
               type="button"
               onClick={ds.isSample ? ds.clearSample : ds.restoreSample}
               className="underline text-[#0F766E] dark:text-teal-300 font-semibold"
             >
               {ds.isSample ? t('Clear sample data', 'مسح البيانات التجريبية') : t('Load sample data', 'تحميل بيانات تجريبية')}
-            </button>
+            </button>}
           </p>
         </div>
       </div>

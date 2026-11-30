@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ApprovedTemplates } from '../common/ApprovedTemplates';
+import { SupervisorFeedbackCard } from '../common/SupervisorFeedbackCard';
 import { MedicalRecordsPanel } from '../medical/MedicalRecords';
 import { useApp } from '../../context/AppContext';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
@@ -74,6 +76,7 @@ export const TeacherPortal: React.FC = () => {
     observations,
     currentUserName,
     showNotification,
+    isServerMode,
     triggerConfetti,
   } = useApp();
 
@@ -390,14 +393,14 @@ export const TeacherPortal: React.FC = () => {
                 {isAr ? 'ملاحظة المعلم (اختياري)' : 'Observation (optional)'}
               </label>
               <div className="flex items-center gap-2">
-                <button
+                {!isServerMode && <button
                   type="button"
                   onClick={() => showNotification('Quick classroom photo attached')}
                   className="p-1.5 rounded-lg text-[#6B6785] hover:text-[#10B981] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
                   title="Attach photo"
                 >
                   <Camera className="w-4 h-4" />
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => {
@@ -466,17 +469,17 @@ export const TeacherPortal: React.FC = () => {
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <img
+                {activeChild.avatar && <img
                   src={activeChild.avatar}
                   alt={activeChild.name}
                   className="w-10 h-10 rounded-full object-cover border border-emerald-200"
-                />
+                />}
                 <div>
                   <h3 className="font-heading font-bold text-sm text-[#1F1B3A] dark:text-white">
                     {activeChild.name} · {t('Classroom Passport', 'بطاقة التسهيلات الصفية')}
                   </h3>
                   <p className="text-[11px] text-[#6B6785]">
-                    {activeChild.school} · {activeChild.classroom}
+                    {[activeChild.school, activeChild.classroom].filter(Boolean).join(' · ')}
                   </p>
                 </div>
               </div>
@@ -485,7 +488,7 @@ export const TeacherPortal: React.FC = () => {
               </span>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#252044] space-y-1.5 text-xs">
+            {!isServerMode && <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#252044] space-y-1.5 text-xs">
               <p className="font-bold text-[#1F1B3A] dark:text-white flex items-center gap-1.5">
                 <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
                 <span>{t('What works best in class (from Clinical Team):', 'ما ينجح في الفصل (توصيات الفريق الإكلينيكي):')}</span>
@@ -504,7 +507,7 @@ export const TeacherPortal: React.FC = () => {
                   {t('Offer 2-minute heavy-work helper task (carrying books) before seated writing.', 'قدم مهمة حركية قصيرة قبل الكتابة.')}
                 </li>
               </ul>
-            </div>
+            </div>}
 
             {activeBip && (
               <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 space-y-1 text-xs">
@@ -669,11 +672,11 @@ export const TeacherPortal: React.FC = () => {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <img
+                  {st.avatar && <img
                     src={st.avatar}
                     alt={st.name}
                     className="w-11 h-11 rounded-full object-cover border border-emerald-200 shrink-0"
-                  />
+                  />}
                   <div className="min-w-0">
                     <h4 className="font-heading font-bold text-sm text-[#1F1B3A] dark:text-white truncate">
                       {st.name}
@@ -757,6 +760,7 @@ export const TeacherPortal: React.FC = () => {
 
     return (
       <div className="space-y-4 pb-28 md:pb-12 animate-in fade-in">
+        <ApprovedTemplates />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white">
@@ -898,7 +902,7 @@ export const TeacherPortal: React.FC = () => {
 
   return (
     <div className="max-w-md md:max-w-6xl mx-auto px-4 md:px-8 pt-3 md:pt-6" data-testid="teacher-portal">
-      {tab === 'today' && renderRecordActivityTab()}
+      {tab === 'today' && <><SupervisorFeedbackCard />{renderRecordActivityTab()}</>}
       {tab === 'students' && renderStudentsTab()}
       {tab === 'notes' && renderNotesTab()}
       {tab === 'family' && renderFamilyTab()}
