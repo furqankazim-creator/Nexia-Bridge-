@@ -61,7 +61,7 @@ export const POLICY = {
   // The team reads case notes; only a supervisor writes them.
   caseNotes: { read: 'staff', write: 'supervisor' },
   // A therapist sees only the observations about themselves, and may only mark them as read (see app.js).
-  observations: { read: 'staff', write: 'supervisor', staffVisible: (d, user) => user.role === 'supervisor' || (!!d && d.therapistName === user.name) },
+  observations: { read: 'staff', write: 'supervisor', staffVisible: (d, user) => user.role === 'supervisor' || (!!d && (d.therapistId ? d.therapistId === String(user.id) : d.therapistName === user.name)) },
   // A supervisor asks the administrator to change a case's team. The administrator may only answer it.
   teamRequests: { read: 'staff', write: 'supervisor', adminFields: ['status', 'adminNote', 'resolvedAt', 'resolvedBy'] },
   // Organisation-wide libraries (childId is always "org"): templates and saved reports.

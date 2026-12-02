@@ -1,5 +1,5 @@
 import type { PublicOrg } from '../api/client';
-import { setUiLanguage, tr } from '../i18n/tr';
+import { arabicFor, setUiLanguage, tr } from '../i18n/tr';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
@@ -126,6 +126,8 @@ interface AppContextType extends SupervisionApi {
   // Server connection (null / false when running as the offline demo)
   isServerMode: boolean;
   currentUserName: string;
+  /** The signed-in account's id (null in the offline demo). */
+  currentUserId: string | null;
   logout: () => void;
   /** Staff only: the invite code to give each family. */
   inviteCodes: { id: string; name: string; inviteCode?: string }[];
@@ -311,7 +313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...blankChild(k.id, k.name),
           name: k.name,
           // The real team: the staff an administrator linked to this child.
-          assignedTeam: (k.team ?? []).map(m => ({ role: m.role as RoleType, name: m.name, title: m.title })),
+          assignedTeam: (k.team ?? []).map(m => ({ role: m.role as RoleType, name: m.name, title: m.title, id: m.id })),
         }))
       : childrenFromRoster()
   );
@@ -818,7 +820,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         senderRole: authorRole,
         senderAvatar: activeChild.avatar,
         contentEn: text,
-        contentAr: text,
+        contentAr: arabicFor(text) ?? text,
         timestamp: 'Just now',
         at: new Date().toISOString(),
         goalTag: tag,
@@ -1304,6 +1306,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         isServerMode,
         currentUserName,
+        currentUserId: serverUser?.id ?? null,
         logout: auth.logout,
         inviteCodes: auth.children_,
         markContactRead,

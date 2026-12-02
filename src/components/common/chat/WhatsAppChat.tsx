@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, Check, CheckCheck, Lock, Mic, Pause, Play, Send, Smile, Trash2, X } from 'lucide-react';
 import type { MessageAttachment, MessageItem } from '../../../types';
+import { tr } from '../../../i18n/tr';
 
 /** What the chat list shows for a message: its text, or a label for a photo or voice note. */
 export const messagePreview = (m: Pick<MessageItem, 'contentEn' | 'contentAr' | 'attachment'>, isAr: boolean): string => {
@@ -154,7 +155,7 @@ export const ChatThread: React.FC<ThreadProps> = ({ messages, isMine, unreadByOt
                   {!mine && first && showNames && <p className="text-[12.5px] font-semibold leading-tight mb-0.5" style={{ color: nameColor(m.senderName) }} dir="auto">{m.senderName}</p>}
                   {staffOnly && <p className="text-[11px] font-semibold text-[#8B6B00] dark:text-[#FFD279] flex items-center gap-1 mb-0.5"><Lock className="w-3 h-3" /> {isAr ? 'للفريق فقط' : 'Team only'}</p>}
                   {m.goalTag && m.goalTag !== 'General Progress' && (
-                    <p className="mb-1 ps-2 border-s-4 border-[#06CF9C] bg-black/[0.04] dark:bg-white/[0.06] rounded-sm text-[12px] py-0.5 pe-2 font-medium text-[#1F7A62] dark:text-[#06CF9C]" dir="auto">{m.goalTag}</p>
+                    <p className="mb-1 ps-2 border-s-4 border-[#06CF9C] bg-black/[0.04] dark:bg-white/[0.06] rounded-sm text-[12px] py-0.5 pe-2 font-medium text-[#1F7A62] dark:text-[#06CF9C]" dir="auto">{isAr ? tr(m.goalTag) : m.goalTag}</p>
                   )}
                   {m.attachment?.kind === 'image' && (
                     <button type="button" onClick={() => onOpenImage(m.attachment!.src)} className="block mb-1 -mx-1 -mt-0.5 overflow-hidden rounded-lg" aria-label={isAr ? 'فتح الصورة' : 'Open photo'} data-testid="chat-image">

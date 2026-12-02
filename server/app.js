@@ -504,7 +504,7 @@ export function createApp({
     const was = existing && !existing.deleted ? existing.data : null;
     if (policy.write === 'supervisor' && !supervises) {
       // The one thing a therapist may do: mark feedback about their own work as read.
-      if (col !== 'observations' || !was || was.therapistName !== req.user.name) return res.status(403).json({ error: 'Only a supervisor can change this.' });
+      if (col !== 'observations' || !was || !(was.therapistId ? was.therapistId === String(req.user.id) : was.therapistName === req.user.name)) return res.status(403).json({ error: 'Only a supervisor can change this.' });
       next = { ...was, ackAt: data.ackAt };
     }
     // A session's sign-off and the supervisor's comments belong to the supervisor. They are put back, not refused,

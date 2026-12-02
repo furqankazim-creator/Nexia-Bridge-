@@ -70,6 +70,7 @@ export interface GoalEdit {
 export interface NewObservation {
   childId: string;
   therapistName: string;
+  therapistId?: string;
   goalId?: string;
   goalName?: string;
   date: string;

@@ -22,11 +22,11 @@ export const StaffTab: React.FC = () => {
 
   // One roster for everyone: the staff on the children's teams, plus anyone who has saved a session.
   const { roster, assigned } = useMemo(() => {
-    const roster: { name: string; role: string }[] = [];
+    const roster: { name: string; role: string; id?: string }[] = [];
     const assigned: Record<string, string[]> = {};
     for (const c of childrenList) for (const m of c.assignedTeam) {
       if (m.role === 'parent' || m.role === 'supervisor') continue; // the people being supervised
-      if (!roster.some((r) => r.name === m.name)) roster.push({ name: m.name, role: m.role });
+      if (!roster.some((r) => (m.id ? r.id === m.id : r.name === m.name))) roster.push({ name: m.name, role: m.role, id: m.id });
       (assigned[m.name] ??= []).push(c.id);
     }
     return { roster, assigned };
@@ -104,12 +104,12 @@ export const StaffTab: React.FC = () => {
         </div>
       </section>
 
-      {form && <ObservationForm initialTherapist={form.therapist} roster={cards.map((c) => ({ name: c.name, role: c.roles[0] }))} onClose={() => setForm(null)} />}
+      {form && <ObservationForm initialTherapist={form.therapist} roster={cards.map((c) => ({ name: c.name, role: c.roles[0], id: roster.find((r) => r.name === c.name)?.id }))} onClose={() => setForm(null)} />}
     </div>
   );
 };
 
-const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: string; role: string }[]; onClose: () => void }> = ({ initialTherapist, roster, onClose }) => {
+const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: string; role: string; id?: string }[]; onClose: () => void }> = ({ initialTherapist, roster, onClose }) => {
   const { childrenList, targets, addFidelityObservation } = useApp();
   const [therapist, setTherapist] = useState(initialTherapist ?? '');
   const kids = childrenList;
@@ -154,7 +154,7 @@ const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: str
         e.preventDefault(); setTried(true); if (err) return;
         addFidelityObservation({
           childId: activeChildId || childrenList[0]?.id || '',
-          therapistName: therapist, discipline: roster.find((r) => r.name === therapist)?.role, goalId: goalId || undefined, goalName: goals.find((g) => g.id === goalId)?.name,
+          therapistName: therapist, therapistId: roster.find((r) => r.name === therapist)?.id, discipline: roster.find((r) => r.name === therapist)?.role, goalId: goalId || undefined, goalName: goals.find((g) => g.id === goalId)?.name,
           date, type, durationMin: mins, steps: training ? [] : steps, fidelity, competencies: comps.length ? comps : undefined,
           ioa: useIoa && ioaPercent !== null ? { method, percent: ioaPercent, a: Number(a), b: method === 'trial' ? Number(trials) : Number(b), ...(method === 'trial' ? { trials: Number(trials) } : {}) } : null,
           feedback: feedback.trim(), actionItems: action.trim(), recheckDate: recheck || undefined,

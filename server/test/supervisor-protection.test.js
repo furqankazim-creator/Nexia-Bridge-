@@ -50,6 +50,16 @@ test('what a supervisor decides cannot be forged, changed or removed by a therap
     assert.equal((await put(O, 'observations', 'obs', { ackAt: 'x' })).status, 403);
     assert.equal((await del(T, 'observations', 'obs')).status, 403);
 
+    // two therapists with the same name: feedback goes only to the one it was written for
+    const omar2 = await User.create({ name: 'Omar', email: 'omar2@x.com', role: 'speech', childIds: ['kid'], passwordHash });
+    const T2 = await login('omar2');
+    const omar1 = await User.findOne({ email: 'omar@x.com' });
+    await put(S, 'observations', 'obs2', { therapistName: 'Omar', therapistId: String(omar1._id), fidelity: 70 });
+    assert.equal(await sees(T, 'obs2'), true, 'the right Omar');
+    assert.equal(await sees(T2, 'obs2'), false, 'not the other Omar');
+    assert.equal((await put(T2, 'observations', 'obs2', { ackAt: 'x' })).status, 403, 'the other Omar cannot mark it read');
+    assert.equal((await put(T, 'observations', 'obs2', { ackAt: 'x' })).status, 200);
+
     // case notes, team requests, reports
     for (const [col, rid, childId] of [['caseNotes', 'note', 'kid'], ['teamRequests', 'req', 'kid'], ['reports', 'rep', 'org']]) {
       assert.equal((await put(S, col, rid, { text: 'original' }, childId)).status, 200, col);

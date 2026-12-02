@@ -23,6 +23,7 @@ export interface Child {
     role: RoleType;
     name: string;
     title: string;
+    id?: string; // the person's account id (server mode)
   }[];
   todayProgress: {
     area: string;
@@ -545,6 +546,8 @@ export interface Observation {
   id: string;
   childId: string;
   therapistName: string;
+  /** The therapist's account id. Used to decide who sees the feedback; the name alone is not unique. */
+  therapistId?: string;
   goalId?: string;
   goalName?: string;
   date: string; // yyyy-mm-dd

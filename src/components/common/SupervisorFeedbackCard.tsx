@@ -9,11 +9,11 @@ const TYPE = { live: 'Live observation', video: 'Video review', meeting: 'Meetin
 /** Everything the supervisor has said to this therapist that they have not acknowledged yet. */
 export function useSupervisorFeedback() {
   const app = useApp();
-  const { role, currentUserName: me, targets, savedSessions, fidelityObservations } = app;
+  const { role, currentUserName: me, currentUserId, targets, savedSessions, fidelityObservations } = app;
   const mine = !!role && THERAPY_ROLES.includes(role);
   const goals = !mine ? [] : targets.filter((t) => t.therapistName === me && (t.approvalStatus === 'needs_review' || t.approvalStatus === 'rejected') && !t.reviewAckAt);
   const sessions = !mine ? [] : savedSessions.filter((s) => s.therapistName === me && ((s.review && s.review.status !== 'signed' && !s.review.ackAt) || ((s.comments?.length ?? 0) > 0 && !s.commentsAckAt)));
-  const obs = !mine ? [] : fidelityObservations.filter((o) => o.therapistName === me && (o.feedback || o.actionItems) && !o.ackAt);
+  const obs = !mine ? [] : fidelityObservations.filter((o) => (o.therapistId ? o.therapistId === currentUserId : o.therapistName === me) && (o.feedback || o.actionItems) && !o.ackAt);
   return { goals, sessions, obs, total: goals.length + sessions.length + obs.length };
 }
 
