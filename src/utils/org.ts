@@ -1,6 +1,7 @@
 import type { Child, HomeTask, BipPlan, SavedSession, Target } from '../types';
 import { decide, parseMastery } from './decisionSupport';
 import { primaryPercent } from './primaryPercent';
+import { singular } from './plural';
 
 export const DAY = 24 * 60 * 60 * 1000;
 
@@ -175,5 +176,5 @@ export function monthlyAuditText(input: { orgName: string; children: Child[]; ta
     'STAFF',
     ...(staffStats(recent, now).length ? staffStats(recent, now).map((s) => `• ${s.name}: ${s.sessions} sessions, ${s.children} children${s.avgIntegrity !== null ? `, treatment integrity ${s.avgIntegrity}%` : ''}${s.avgIoa !== null ? `, IOA ${s.avgIoa}%` : ''}`) : ['• No sessions saved in this period.']),
   ];
-  return lines.join('\n');
+  return singular(lines.join('\n'));
 }

@@ -61,6 +61,8 @@ export function goalHealth(goal: Target, sessions: SavedSession[], th: Threshold
   const last = scores.length ? scores[scores.length - 1] : goal.currentPerformance;
   const threshold = goal.criterionThreshold;
 
+  // "Mastered" needs evidence. A goal marked so with no saved session is shown as new until one is saved.
+  if (goal.status === 'mastered' && own.length === 0) return { ...base, health: 'new', reason: 'Marked mastered, but no session has been saved for it yet.' };
   if (goal.status === 'mastered') {
     return last < threshold
       ? { ...base, health: 'regressed', reason: `Mastered goal fell to ${last}%, below the ${threshold}% criterion.` }

@@ -41,6 +41,7 @@ export const SUPERVISOR_AR: Record<string, string> = {
   'Behavior plan': 'خطة السلوك', 'Home practice': 'التدريب المنزلي', 'Case notes ({0})': 'ملاحظات الحالة ({0})', 'Family chat{0}': 'محادثة الأسرة{0}', '({0} new)': '({0} جديدة)',
   'Medical records ({0})': 'السجلات الطبية ({0})', 'Team change request{0}': 'طلب تغيير الفريق{0}', '({0} open)': '({0} مفتوحة)', 'Family chat · {0}': 'محادثة الأسرة · {0}', 'Medical records · {0}': 'السجلات الطبية · {0}', 'Add goal': 'إضافة هدف',
   'New': 'جديد', 'Mastered': 'متقن', 'Regressed': 'متراجع',
+  'Marked mastered, but no session has been saved for it yet.': 'مُسجَّل كمتقن، لكن لم تُحفظ أي جلسة لهذا الهدف بعد.',
   'Mastered goal fell to {0}%, below the {1}% criterion.': 'تراجع الهدف المتقن إلى {0}%، دون معيار {1}%.', 'Holding at {0}% (criterion {1}%).': 'ثابت عند {0}% (المعيار {1}%).', 'No data yet.': 'لا توجد بيانات بعد.',
   'No session for {0} days.': 'لا جلسة منذ {0} يوماً.', 'Flat at about {0}% for three sessions.': 'ثابت عند نحو {0}% لثلاث جلسات.', '{0}% is more than 20 points under the {1}% criterion.': '{0}% أقل من معيار {1}% بأكثر من 20 نقطة.', 'Scores falling: {0}%.': 'الدرجات تتراجع: {0}%.', '{0}% against a {1}% criterion.': '{0}% مقابل معيار {1}%.',
   'Phase: {0}': 'المرحلة: {0}', 'baseline': 'خط قاعدي', 'teaching': 'تدريس', 'generalizing': 'تعميم', 'maintenance': 'محافظة', 'mastered': 'متقن', 'active': 'مفعّلة',

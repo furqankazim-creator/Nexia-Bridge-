@@ -149,7 +149,7 @@ export const ReportsTab: React.FC = () => {
       </div>
 
       <section className={`${CARD} space-y-2`} data-testid="narrative-box">
-        <div className="flex items-center justify-between"><p className="text-xs font-bold">{tr("Narrative")}</p><button type="button" className="text-xs font-bold text-[#4F46E5]" onClick={() => { setNarrative(autoText); setEdited(false); }}>{tr("Rewrite from the numbers")}</button></div>
+        <div className="flex items-center justify-between"><p className="text-xs font-bold">{tr("Narrative")}</p><button type="button" className="text-xs font-bold text-[#4F46E5] min-h-9 px-2" onClick={() => { setNarrative(autoText); setEdited(false); }}>{tr("Rewrite from the numbers")}</button></div>
         <textarea aria-label={tr("Narrative")} rows={10} value={narrative} onChange={(e) => { setNarrative(e.target.value); setEdited(true); }} className={`${INPUT} text-xs leading-relaxed`} dir="auto" />
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
           <button type="button" className={BTN_GHOST} onClick={() => save(false)} data-testid="save-report">{tr("Save draft")}</button>
@@ -171,7 +171,7 @@ export const ReportsTab: React.FC = () => {
             <p className="text-xs text-[#6B6785]">{tr(`${r.snapshot.goals} goals · ${r.snapshot.sessions} sessions · performance ${pct(r.snapshot.avgPerformance)}`)}</p>
             <div className="flex flex-wrap gap-2 items-center">
               <button type="button" className={BTN_GHOST} onClick={() => setOpenId(openId === r.id ? null : r.id)}>{openId === r.id ? tr('Close') : tr('Open')}</button>
-              <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={cmp.includes(r.id)} onChange={() => setCmp(cmp.includes(r.id) ? cmp.filter((x) => x !== r.id) : [...cmp, r.id].slice(-2))} className="accent-[#4F46E5]" /> {tr(" Compare")}</label>
+              <label className="text-xs flex items-center gap-1 min-h-9 pe-2"><input type="checkbox" checked={cmp.includes(r.id)} onChange={() => setCmp(cmp.includes(r.id) ? cmp.filter((x) => x !== r.id) : [...cmp, r.id].slice(-2))} className="size-5 accent-[#4F46E5]" /> {tr(" Compare")}</label>
               {!r.signedBy && <button type="button" className={BTN_DANGER} onClick={() => { if (window.confirm(tr('Delete this saved report?'))) app.deleteReport(r.id); }}>{tr("Delete")}</button>}
             </div>
             {open?.id === r.id && <pre className="text-xs whitespace-pre-wrap font-sans bg-[#FAF6F0] dark:bg-[#252044] rounded-xl p-3" dir="auto">{r.narrative}</pre>}

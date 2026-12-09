@@ -89,7 +89,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           <div className="relative">
             <button
               onClick={() => canSwitch && setRoleDropdownOpen(!roleDropdownOpen)}
-              className="flex items-center gap-1.5 font-medium px-2 py-0.5 rounded-full bg-white dark:bg-[#201C3D] text-[#1F1B3A] dark:text-white border border-[#E8E2D9] dark:border-[#38325E] shadow-xs hover:border-[#4F46E5] transition"
+              className="flex items-center gap-1.5 font-medium px-2.5 py-1.5 min-h-8 rounded-full bg-white dark:bg-[#201C3D] text-[#1F1B3A] dark:text-white border border-[#E8E2D9] dark:border-[#38325E] shadow-xs hover:border-[#4F46E5] transition"
               title={canSwitch ? 'Switch role' : undefined}
             >
               <span className={`w-2 h-2 rounded-full ${currentRoleConfig.dot}`}></span>
@@ -141,7 +141,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {/* Child Schedule Mode Quick Button */}
           <button
             onClick={() => setChildScheduleMode(!childScheduleMode)}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border transition text-[11px] font-medium ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full border transition text-[11px] font-medium ${
               childScheduleMode 
                 ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300' 
                 : 'bg-white dark:bg-[#201C3D] border-[#E8E2D9] dark:border-[#38325E] hover:text-[#4F46E5]'
@@ -158,7 +158,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {/* Offline indicator */}
           <button
             onClick={toggleOffline}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium transition ${
+            className={`flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full border text-[11px] font-medium transition ${
               isOffline
                 ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300'
                 : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
@@ -172,7 +172,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {isServerMode ? (
             <button
               onClick={logout}
-              className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-rose-400 text-[11px] font-medium transition"
+              className="flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-rose-400 text-[11px] font-medium transition"
               title="Sign out"
               aria-label="Sign out"
             >
@@ -183,7 +183,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
             <>
               <button
                 onClick={() => setRole(null)}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-rose-400 text-[11px] font-medium transition"
+                className="flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-rose-400 text-[11px] font-medium transition"
                 title={language === 'ar' ? 'العودة إلى الصفحة الرئيسية' : 'Back to the welcome page'}
                 aria-label={language === 'ar' ? 'خروج' : 'Exit portal'}
               >
@@ -193,7 +193,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
             {serverConfigured() && (
               <button
                 onClick={auth.leaveDemo}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-[#4F46E5] text-[11px] font-medium transition"
+                className="flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-[#4F46E5] text-[11px] font-medium transition"
                 title="Sign in to the server"
               >
                 <span>Sign in</span>
@@ -205,7 +205,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {/* Language Switch */}
           <button
             onClick={toggleLanguage}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-[#4F46E5] text-[11px] font-medium transition"
+            className="flex items-center gap-1 px-2.5 py-1.5 min-h-8 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:border-[#4F46E5] text-[11px] font-medium transition"
             title="Toggle English / Arabic (RTL)"
           >
             <Globe className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
@@ -216,7 +216,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {onOpenAudit && (
             <button
               onClick={onOpenAudit}
-              className="p-1 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:text-indigo-600 transition"
+              className="p-1.5 min-h-8 min-w-8 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:text-indigo-600 transition"
               title="Prompt & PDF Compliance Audit"
               aria-label="Prompt and PDF compliance audit"
             >
@@ -227,7 +227,7 @@ export const Header: React.FC<{ onOpenAudit?: () => void }> = ({ onOpenAudit }) 
           {/* Dark Mode */}
           <button
             onClick={toggleDarkMode}
-            className="p-1 rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:text-indigo-600 transition"
+            className="p-1.5 min-h-8 min-w-8 inline-flex items-center justify-center rounded-full bg-white dark:bg-[#201C3D] border border-[#E8E2D9] dark:border-[#38325E] hover:text-indigo-600 transition"
             title="Toggle Dark Mode"
             aria-label="Toggle theme"
           >

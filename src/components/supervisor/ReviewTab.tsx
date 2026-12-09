@@ -112,7 +112,7 @@ export const ReviewTab: React.FC = () => {
           {goals.map((g) => (
             <article key={g.id} className={`${CARD} space-y-2.5`} data-testid="goal-review" data-status={g.approvalStatus}>
               <div className="flex items-start gap-2">
-                {goals.length > 1 && <input type="checkbox" aria-label={tr(`Select ${g.name}`)} checked={picked.includes(g.id)} onChange={() => toggle(g.id)} className="mt-1 w-4 h-4 accent-[#4F46E5]" />}
+                {goals.length > 1 && <input type="checkbox" aria-label={tr(`Select ${g.name}`)} checked={picked.includes(g.id)} onChange={() => toggle(g.id)} className="mt-1 size-6 accent-[#4F46E5]" />}
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-[#4F46E5]">{childName(g.childId)} · {disc(g.discipline)}</p>
                   <h4 className="font-heading font-bold text-sm" dir="auto">{g.name}</h4>

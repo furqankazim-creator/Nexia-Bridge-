@@ -47,7 +47,7 @@ export const ChildrenTab: React.FC = () => {
       <div className={`${CARD} space-y-1.5`} data-testid="caseload-summary">
         <p className="text-sm text-[#16302C] dark:text-gray-200" data-testid="caseload-total">{tr(`Total active caseload: ${childrenList.length} children • ${mine.length} goals across all disciplines`)}</p>
         <p className="text-xs text-[#6B6785]" data-testid="goal-breakdown">{tr(`${approved.length} approved · ${pendingGoals(mine).length} awaiting approval · ${returnedGoals(mine).length} returned or rejected${avg !== null ? tr(` · average ${avg}% (approved goals only)`) : ''}`)}</p>
-        <button type="button" className="text-xs font-bold text-[#4F46E5]" onClick={() => setRules((v) => !v)} aria-expanded={rules}>{rules ? tr('Hide') : tr('How are these numbers and statuses decided?')}</button>
+        <button type="button" className="text-xs font-bold text-[#4F46E5] min-h-9 py-2" onClick={() => setRules((v) => !v)} aria-expanded={rules}>{rules ? tr('Hide') : tr('How are these numbers and statuses decided?')}</button>
         {rules && (
           <div className="text-xs text-[#16302C] dark:text-gray-300 space-y-1.5 pt-1" data-testid="status-rules">
             <p><b>{tr("Counts.")}</b> {tr(" Only goals and sessions of the children listed here. A goal’s percentage is its latest recorded score; a goal with no saved session shows “baseline” because the number is its starting value.")}</p>

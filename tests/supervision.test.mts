@@ -143,3 +143,17 @@ test('late in the month, anyone behind on supervision is flagged', () => {
   const ok = supervisionAlerts(cards, [ob({ durationMin: 40 }), ob({ id: 'o2', durationMin: 40 })] as any, DEFAULT_THRESHOLDS, Date.parse('2026-10-25T12:00:00Z'));
   assert.ok(!ok.some((x) => x.kind === 'supervision_hours'), 'met');
 });
+
+test('a goal marked mastered with no saved session is shown as new, not mastered', () => {
+  const g = goal({ status: 'mastered', currentPerformance: 90, criterionThreshold: 80 });
+  const none = goalHealth(g as any, [], DEFAULT_THRESHOLDS, NOW);
+  assert.equal(none.health, 'new');
+  assert.match(none.reason, /no session has been saved/);
+  assert.equal(goalHealth(g as any, [session(1, 90)] as any, DEFAULT_THRESHOLDS, NOW).health, 'mastered', 'with a session it stays mastered');
+});
+
+test('English counts of one use the singular', async () => {
+  const { singular } = await import('../src/utils/plural.ts');
+  assert.equal(singular('1 goals · 1 sessions this week · 1 children'), '1 goal · 1 session this week · 1 child');
+  assert.equal(singular('11 sessions, 21 goals, 0.1 days, 1 session'), '11 sessions, 21 goals, 0.1 days, 1 session', 'only a lone 1');
+});

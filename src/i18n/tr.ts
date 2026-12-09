@@ -1,3 +1,4 @@
+import { singular } from '../utils/plural';
 import { ADMIN_AR } from './adminAr';
 import { SUPERVISOR_AR } from './supervisorAr';
 
@@ -34,7 +35,8 @@ export function arabicFor(english: string): string | null {
 
 /** Show a text in the language of the app. Names and other people's words are not in the list, so stay as written. */
 export function tr(text: string): string {
-  if (!arabic || !text) return text;
+  if (!text) return text;
+  if (!arabic) return singular(text);
   const [, before, core, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
   return before + (arabicFor(core) ?? core) + after;
 }

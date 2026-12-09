@@ -1,0 +1,3 @@
+const SINGULAR: Record<string, string> = { sessions: 'session', goals: 'goal', children: 'child', contacts: 'contact', alerts: 'alert', days: 'day', trials: 'trial', sheets: 'sheet', notes: 'note', minutes: 'minute', templates: 'template', reports: 'report', observations: 'observation', staff: 'staff', hours: 'hour' };
+/** English only: "1 sessions" becomes "1 session". Arabic is translated from the original, so it is unaffected. */
+export const singular = (text: string): string => text.replace(/(?<![\d.,])1 (sessions|goals|children|contacts|alerts|days|trials|sheets|notes|minutes|templates|reports|observations|hours)\b/g, (_, w: string) => `1 ${SINGULAR[w]}`);
