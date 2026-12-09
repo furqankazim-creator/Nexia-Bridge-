@@ -56,7 +56,8 @@ export const POLICY = {
   otChecklist: { read: 'all', write: 'staff' },
   otTasks: { read: 'all', write: 'staff' },
   otSensory: { read: 'all', write: 'staff' },
-  targets: { read: 'all', write: 'staff' },
+  // Families see a goal only once a supervisor has approved it, and never the review notes (see shapeData).
+  targets: { read: 'all', write: 'staff', parentVisible: (d) => !!d && d.approvalStatus === 'approved' },
   // Supervision. Clinical team only; families never see any of it.
   // The team reads case notes; only a supervisor writes them.
   caseNotes: { read: 'staff', write: 'supervisor' },
@@ -67,6 +68,7 @@ export const POLICY = {
   // Organisation-wide libraries (childId is always "org"): templates and saved reports.
   templates: { read: 'staff', write: 'staff', org: true },
   reports: { read: 'staff', write: 'supervisor', org: true },
+  // Families see each session's result figures only (see shapeData): no SOAP text, raw data or supervisor review.
   savedSessions: { read: 'all', write: 'staff' },
   // Parents read tasks and may only tick them off (done / doneAt / parentNote)
   homeTasks: { read: 'all', write: 'staff', parentFields: ['done', 'doneAt', 'parentNote'] },
@@ -89,8 +91,24 @@ export const canRead = (user, col) => {
   return p.read === 'all' || isStaff(user);
 };
 
+/** What a parent receives of a record. Clinical text and the supervisor's notes stay with the team. */
+const shapeForFamily = (col, data) => {
+  if (col === 'savedSessions') {
+    const { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds, measureIds, summary } = data;
+    return { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds: procedureIds ?? [], measureIds: measureIds ?? [], summary, notes: '', data: {} };
+  }
+  if (col === 'targets') {
+    // eslint-disable-next-line no-unused-vars
+    const { reviewNote, reviewAckAt, wasApproved, history, ...rest } = data;
+    // Only the dates of approvals and edits are kept, which the "goal mastered" update needs.
+    return { ...rest, history: (history ?? []).filter((e) => e.action === 'approved' || e.action === 'edited').map((e) => ({ at: e.at, by: '', action: e.action })) };
+  }
+  return data;
+};
+
 /** What an administrator receives of a record: figures and status, not clinical text. */
 export const shapeData = (user, col, data) => {
+  if (data && !isAdmin(user) && !isStaff(user)) return shapeForFamily(col, data);
   if (!data || !isAdmin(user)) return data;
   if (col === 'savedSessions') {
     const { id, childId, role, therapistName, targetId, targetName, savedAt, summary, review } = data;

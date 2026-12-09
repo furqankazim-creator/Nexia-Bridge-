@@ -141,5 +141,10 @@ Approved and signed work is protected:
 * **Approved template:** only a supervisor changes or deletes it. Therapists and teachers read it under **Notes → Approved templates**.
 * **Signed report:** nobody changes or deletes it. Write a new report instead.
 
+What a parent receives (sync and data export):
+
+* **Goals:** only approved ones, without the supervisor's review notes. The history keeps only the dates of approvals and edits.
+* **Sessions:** the result figures only. No SOAP text, raw data, supervisor review or comments.
+
 Limits that the administrator sets in Settings (`integrityMin`, `ioaMin`, `observationDays`, `stalledDays`) are part of the
 organisation settings and are sent to every signed-in person with `GET /api/me`.
