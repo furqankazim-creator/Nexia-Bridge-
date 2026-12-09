@@ -15,7 +15,7 @@ export interface Decision {
 
 export const parseMastery = (criterion: string, fallbackThreshold: number): { threshold: number; sessions: number } => {
   const pct = criterion.match(/(\d{1,3})\s*%/);
-  const sess = criterion.match(/across\s+(\d{1,2})/i);
+  const sess = criterion.match(/(?:across|عبر)\s+(\d{1,2})/i);
   return { threshold: pct ? Number(pct[1]) : fallbackThreshold, sessions: sess ? Math.max(1, Number(sess[1])) : 3 };
 };
 

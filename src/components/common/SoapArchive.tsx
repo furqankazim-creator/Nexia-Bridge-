@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Share2, Copy, Printer, Check, ChevronDown, ChevronUp, Archive, Users } from 'lucide-react';
 import type { SavedSession, TherapyRole } from '../../types';
 import { ShareToTeamModal } from './ShareToTeamModal';
+import { printHtml } from '../../utils/phoneBridge';
 
 interface SoapArchiveProps {
   sessions: SavedSession[];
@@ -65,17 +66,12 @@ function printSession(ss: SavedSession, childName: string, isAr: boolean, creden
   const body = SECTIONS.filter((s) => soap[s.key])
     .map((s) => `<h3>${s.key} – ${isAr ? s.ar : s.en}</h3><p>${escapeHtml(soap[s.key]).replace(/\n/g, '<br>')}</p>`)
     .join('');
-  const w = window.open('', '_blank');
-  if (!w) return false;
-  w.document.write(`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>SOAP – ${escapeHtml(childName)}</title>
+  const html = (`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>SOAP – ${escapeHtml(childName)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#1F1B3A}h1{font-size:20px;margin:0 0 4px}h3{font-size:14px;margin:18px 0 4px;color:#4338CA}p{font-size:13px;line-height:1.7;margin:0}.meta{font-size:12px;color:#6B6785}footer{margin-top:28px;border-top:1px solid #ddd;padding-top:10px;font-size:12px}</style></head><body>
 <h1>${isAr ? 'ملاحظات جلسة SOAP الرسمية' : 'Official SOAP Session Note'}</h1>
 <div class="meta">${escapeHtml(childName)} · ${escapeHtml(ss.targetName)} · ${escapeHtml(new Date(ss.savedAt).toLocaleString())}</div>
 ${body}<footer>${escapeHtml(ss.therapistName)} (${escapeHtml(credential)})</footer></body></html>`);
-  w.document.close();
-  w.focus();
-  w.print();
-  return true;
+  return printHtml(html, `SOAP ${childName}`) !== 'blocked';
 }
 
 

@@ -15,6 +15,7 @@ import { TargetsPanel } from '../common/TargetsPanel';
 import type { Target } from '../../types';
 import { ShareToTeamModal } from '../common/ShareToTeamModal';
 import { hasRecordedData } from '../../utils/therapyReport';
+import { printThisPage } from '../../utils/phoneBridge';
 import { planSectionText, tasksSummary, FUNCTION_NAME } from '../../utils/behaviorReport';
 import { summarizeAbc } from '../../utils/abcAnalysis';
 import { 
@@ -534,7 +535,7 @@ Notes: ${sessionNotes}`;
           <div className="grid grid-cols-2 gap-2">
             {/* Print / Export PDF */}
             <button
-              onClick={() => window.print()}
+              onClick={() => printThisPage('Behavior report')}
               className="py-2.5 px-3 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-gray-50 dark:hover:bg-gray-800 transition"
             >
               <Printer className="w-3.5 h-3.5 text-gray-500" />

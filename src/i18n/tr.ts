@@ -34,6 +34,8 @@ export function arabicFor(english: string): string | null {
 }
 
 /** Show a text in the language of the app. Names and other people's words are not in the list, so stay as written. */
+export const isArabicUi = () => arabic;
+
 export function tr(text: string): string {
   if (!text) return text;
   if (!arabic) return singular(text);

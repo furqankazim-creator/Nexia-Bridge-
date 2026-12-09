@@ -141,6 +141,10 @@ Approved and signed work is protected:
 * **Approved template:** only a supervisor changes or deletes it. Therapists and teachers read it under **Notes → Approved templates**.
 * **Signed report:** nobody changes or deletes it. Write a new report instead.
 
+Phone app: a web view cannot print or download, so the page hands PDFs and files (the report PDF, the supervision CSV, the SOAP note PDF) to the app (`src/utils/phoneBridge.ts`, handled in `App.tsx` with `expo-print` and `expo-sharing`), which opens the share sheet. In a browser nothing changes. This was tested with a simulated web view and type-checked, but **not yet on a real phone**.
+
+Arabic: when a supervisor works in Arabic, the report narrative is written in Arabic, the starter templates load in Arabic and the goal bank fills the form in Arabic. The text is then saved as written, like anything the supervisor types.
+
 Signatures and the supervision log:
 
 * **Signatures are written by the server.** When a supervisor signs off or reviews a session, signs a report or records an observation, the server writes who did it, their **credential** (the title the administrator set in Portals, for example BCBA) and the time. The device cannot type in another name or an earlier date, and saving the same decision again keeps the first stamp.

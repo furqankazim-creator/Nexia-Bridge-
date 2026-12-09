@@ -392,7 +392,37 @@ export function reportStats(input: ReportInput, now = Date.now()): ReportStats {
   };
 }
 
-export function reportNarrative(stats: ReportStats, orgName: string, scope: string): string {
+/** Arabic counts: 1 and 2 use the singular and dual, 3 to 10 the plural, 11 and over the singular again. */
+const ar = {
+  session: [ 'جلسة واحدة', 'جلستان', 'جلسات', 'جلسة' ], goal: [ 'هدف واحد', 'هدفان', 'أهداف', 'هدفاً' ], child: [ 'طفل واحد', 'طفلان', 'أطفال', 'طفلاً' ],
+  point: [ 'نقطة واحدة', 'نقطتان', 'نقاط', 'نقطة' ], event: [ 'حدث واحد', 'حدثان', 'أحداث', 'حدثاً' ], sheet: [ 'ورقة واحدة', 'ورقتان', 'أوراق', 'ورقة' ],
+} as const;
+const arCount = (n: number, w: readonly string[]): string => (n === 1 ? w[0] : n === 2 ? w[1] : n >= 3 && n <= 10 ? `${n} ${w[2]}` : `${n} ${w[3]}`);
+
+/** The narrative in Arabic: the same facts, in the same order. */
+function reportNarrativeAr(stats: ReportStats, orgName: string, scope: string): string {
+  const t = stats.totals;
+  const lines = [
+    `ملخص سريري لـ ${orgName}، من ${stats.from} إلى ${stats.to}${scope ? ` (${scope})` : ''}.`,
+    '',
+    `في ${arCount(stats.children.length, ar.child)} ${t.goals === 1 ? 'يوجد هدف واحد' : `يوجد ${arCount(t.goals, ar.goal)}`}، أُتقن منها ${t.mastered}. سُجّلت ${arCount(t.sessions, ar.session)} خلال الفترة${t.avgPerformance !== null ? `، ومتوسط الأهداف المعتمدة ${t.avgPerformance}%` : ''}.`,
+  ];
+  for (const c of stats.children) {
+    if (!c.goals) continue;
+    const trend = c.trend === null ? '' : c.trend === 0 ? '، دون تغيير عن الفترة السابقة' : `، ${c.trend > 0 ? 'ارتفاع' : 'انخفاض'} ${arCount(Math.abs(c.trend), ar.point)} عن الفترة السابقة`;
+    lines.push(`• ${c.name}: ${arCount(c.sessions, ar.session)}${c.avgAccuracy !== null ? `، متوسط الدقة ${c.avgAccuracy}%${trend}` : ''}. أُتقن ${c.mastered}${c.stalled ? `؛ ويحتاج ${c.stalled} إلى متابعة` : ''}.`);
+  }
+  if (stats.therapists.length) {
+    lines.push('', 'الكادر: ' + stats.therapists.map((x) => `${x.name} ${arCount(x.sessions, ar.session)}${x.integrity !== null ? `، سلامة التنفيذ ${x.integrity}%` : ''}${x.ioa !== null ? `، IOA ${x.ioa}%` : ''}`).join('؛ ') + '.');
+  }
+  if (stats.homePractice.assigned) lines.push('', `التدريب المنزلي: أُنجز ${stats.homePractice.completed} من ${arCount(stats.homePractice.assigned, ar.sheet)} (${stats.homePractice.percent}%).`);
+  if (stats.behavior.events) lines.push(`السلوك: ${arCount(stats.behavior.events, ar.event)} مسجّل خلال الفترة.`);
+  lines.push('', 'التوصيات: (يكملها المشرف قبل التوقيع).');
+  return lines.join('\n');
+}
+
+export function reportNarrative(stats: ReportStats, orgName: string, scope: string, arabic = false): string {
+  if (arabic) return reportNarrativeAr(stats, orgName, scope);
   const t = stats.totals;
   const lines = [
     `Clinical summary for ${orgName}, ${stats.from} to ${stats.to}${scope ? ` (${scope})` : ''}.`,

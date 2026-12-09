@@ -35,6 +35,8 @@
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
     "expo": "~57.0.28",
+    "expo-print": "~57.0.2",
+    "expo-sharing": "~57.0.27",
     "expo-status-bar": "~57.0.1",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.1",

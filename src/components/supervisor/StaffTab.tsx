@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import type { FidelityScore, Observation } from '../../types';
 import { DISCIPLINE_LABEL } from '../../utils/org';
 import { fidelityPercent, formatOf, ioaTotalCount, ioaTrialByTrial, supervisionAlerts, supervisionCsv, supervisionMinutes, supervisionStatus, SUPERVISION_TARGET, therapistCards } from '../../utils/supervision';
+import { saveTextFile } from '../../utils/phoneBridge';
 import { stepsFor } from '../../data/fidelityChecklists';
 import { BTN, BTN_GHOST, CARD, Chip, Empty, Field, INPUT, Pill, Sheet } from './ui';
 
@@ -100,9 +101,7 @@ export const StaffTab: React.FC = () => {
         <div className="flex justify-between text-xs border-t border-[#E8E2D9] dark:border-[#38325E] pt-1.5"><span>{tr("Total")}</span><b className="tabular-nums" data-testid="hours-total">{hrs(supervisionMinutes(fidelityObservations, month))}</b></div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={BTN_GHOST} data-testid="export-hours" onClick={() => {
-            const csv = supervisionCsv(fidelityObservations, month, childName);
-            const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
-            const a = document.createElement('a'); a.href = url; a.download = `supervision-${month}.csv`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+            saveTextFile(`supervision-${month}.csv`, supervisionCsv(fidelityObservations, month, childName), 'text/csv;charset=utf-8');
           }}>{tr("Export CSV")}</button>
           <button type="button" className={BTN_GHOST} onClick={async () => { try { await navigator.clipboard.writeText(supervisionCsv(fidelityObservations, month, childName)); app.showNotification(tr('Log copied.')); } catch { app.showNotification(tr('Copy is not available here.')); } }}>{tr("Copy log")}</button>
         </div>

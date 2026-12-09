@@ -4,7 +4,8 @@ import type { CaseNote, ClinicalTemplate, GoalHistoryEntry, Observation, RoleTyp
 import type { SyncCol } from '../sync/useServerSync';
 import { demoCaseNotes, demoObservations, demoReports, demoTeamRequests, demoTemplates } from '../data/demoSupervision';
 import { parseMastery } from '../utils/decisionSupport';
-import { STARTER_TEMPLATES } from '../data/starterTemplates';
+import { STARTER_TEMPLATES, STARTER_TEMPLATES_AR } from '../data/starterTemplates';
+import { isArabicUi } from '../i18n/tr';
 import { DEFAULT_THRESHOLDS, type Thresholds } from '../utils/supervision';
 
 const KEYS = {
@@ -314,8 +315,10 @@ export function useSupervision(d: SupervisionDeps) {
   };
   const deleteTemplate = (id: string) => setTemplates((prev) => prev.filter((x) => x.id !== id));
   const loadStarterTemplates = () => {
+    // In Arabic the starters are loaded in Arabic. They are saved as written, like any template.
+    const list = isArabicUi() ? STARTER_TEMPLATES_AR : STARTER_TEMPLATES;
     const have = new Set(templates.map((t) => t.title));
-    const add = STARTER_TEMPLATES.filter((s) => !have.has(s.title)).map((s): ClinicalTemplate => ({ id: uid('tpl'), childId: 'org', ...s, status: 'draft', version: 1, createdBy: me, createdAt: new Date().toISOString() }));
+    const add = list.filter((s) => !have.has(s.title)).map((s): ClinicalTemplate => ({ id: uid('tpl'), childId: 'org', ...s, status: 'draft', version: 1, createdBy: me, createdAt: new Date().toISOString() }));
     if (add.length) setTemplates((prev) => [...add, ...prev]);
     d.notify(add.length ? `${add.length} starter templates added as drafts.` : 'The starter templates are already there.');
   };

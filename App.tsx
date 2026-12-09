@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
 import { WEB_APP_HTML } from './mobile/webAppHtml';
+import { parsePhoneRequest, type PhoneRequest } from './src/utils/phoneBridge';
 
 const BG = '#FBF7F2';
 const INK = '#1F1B3A';
@@ -22,6 +26,34 @@ export default function App() {
     );
   }
   return <NativeShell />;
+}
+
+/** The page cannot print or download inside a web view, so it asks the app: make the file, then open the share sheet. */
+async function handlePhoneRequest(req: PhoneRequest) {
+  try {
+    let uri: string;
+    let mimeType: string;
+    let UTI: string;
+    if (req.type === 'print') {
+      uri = (await Print.printToFileAsync({ html: req.html })).uri;
+      mimeType = 'application/pdf';
+      UTI = 'com.adobe.pdf';
+    } else {
+      const file = new File(Paths.cache, req.name.replace(/[^\w.-]+/g, '_'));
+      file.create({ overwrite: true });
+      file.write('\uFEFF' + req.text);
+      uri = file.uri;
+      mimeType = req.mime;
+      UTI = req.mime === 'text/csv' ? 'public.comma-separated-values-text' : 'public.plain-text';
+    }
+    if (!(await Sharing.isAvailableAsync())) {
+      Alert.alert('Saved', 'The file was made, but this device cannot share it.');
+      return;
+    }
+    await Sharing.shareAsync(uri, { mimeType, UTI, dialogTitle: req.name });
+  } catch (e) {
+    Alert.alert('Could not make the file', e instanceof Error ? e.message : 'Try again.');
+  }
 }
 
 function NativeShell() {
@@ -64,7 +96,10 @@ function NativeShell() {
           showsVerticalScrollIndicator={false}
           showsHorizontalScrollIndicator={false}
           onMessage={(e) => {
-            if (e.nativeEvent.data === 'ready') setReady(true);
+            const data = e.nativeEvent.data;
+            if (data === 'ready') { setReady(true); return; }
+            const req = parsePhoneRequest(data);
+            if (req) void handlePhoneRequest(req);
           }}
           onLoadEnd={() => setTimeout(() => setReady(true), 1500)} // safety net if the ready message is missed
           onError={(e) => setFailed(e.nativeEvent.description || 'The app could not load.')}

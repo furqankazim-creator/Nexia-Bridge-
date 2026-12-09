@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { tr, uiLocale } from '../../i18n/tr';
+import { printHtml } from '../../utils/phoneBridge';
 import { Copy, FileDown, Send } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { SavedReport } from '../../types';
@@ -43,7 +44,7 @@ export const ReportsTab: React.FC = () => {
     [childrenList, targets, savedSessions, fidelityObservations, homeTasks, bips, abcRecords, from, to, rangeErr, fDisc, fTher, fChild, thresholds],
   );
   const scope = [fChild ? childrenList.find((c) => c.id === fChild)?.name : 'All children', fDisc ? disc(fDisc) : 'all disciplines', fTher || 'all therapists'].join(', ');
-  const autoText = useMemo(() => reportNarrative(stats, orgName, scope), [stats, orgName, scope]);
+  const autoText = useMemo(() => reportNarrative(stats, orgName, language === 'ar' ? scope.split(', ').map((part) => tr(part)).join('، ') : scope, language === 'ar'), [stats, orgName, scope, language]);
 
   // The narrative is written for you and stays editable. It is rewritten only when you ask or the filters change.
   const [narrative, setNarrative] = useState(autoText);
@@ -65,13 +66,9 @@ export const ReportsTab: React.FC = () => {
   const text = () => `${narrative}\n\n— ${currentUserName}${app.currentUserCredential ? `, ${app.currentUserCredential}` : ''}`;
   const copy = async () => { try { await navigator.clipboard.writeText(text()); app.showNotification(tr('Report copied.')); } catch { app.showNotification(tr('Copy is not available here.')); } };
   const exportPdf = () => {
-    const w = window.open('', '_blank');
-    if (!w) { app.showNotification(tr('Your browser blocked the print window. Allow pop-ups, or copy the text instead.')); return; }
     const rows = stats.children.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.goals}</td><td>${c.mastered}</td><td>${c.sessions}</td><td>${pct(c.avgAccuracy)}</td></tr>`).join('');
-    w.document.write(`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}" lang="${isAr ? 'ar' : 'en'}"><head><meta charset="utf-8"><title>${esc(orgName)} report</title><style>body{font-family:system-ui,Arial,sans-serif;margin:32px;line-height:1.55;color:#1F1B3A}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #ccc;padding:6px 8px;font-size:13px;text-align:start}pre{white-space:pre-wrap;font-family:inherit}</style></head><body><h1>${esc(orgName)}</h1><p>${esc(shortDate(from))} – ${esc(shortDate(to))} · ${esc(scope)}</p><table><tr><th>${isAr ? 'الطفل' : 'Child'}</th><th>${isAr ? 'الأهداف' : 'Goals'}</th><th>${isAr ? 'المتقنة' : 'Mastered'}</th><th>${isAr ? 'الجلسات' : 'Sessions'}</th><th>${isAr ? 'الدقة' : 'Accuracy'}</th></tr>${rows}</table><pre dir="auto">${esc(text())}</pre></body></html>`);
-    w.document.close();
-    w.focus();
-    w.print();
+    const html = (`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}" lang="${isAr ? 'ar' : 'en'}"><head><meta charset="utf-8"><title>${esc(orgName)} report</title><style>body{font-family:system-ui,Arial,sans-serif;margin:32px;line-height:1.55;color:#1F1B3A}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #ccc;padding:6px 8px;font-size:13px;text-align:start}pre{white-space:pre-wrap;font-family:inherit}</style></head><body><h1>${esc(orgName)}</h1><p>${esc(shortDate(from))} – ${esc(shortDate(to))} · ${esc(scope)}</p><table><tr><th>${isAr ? 'الطفل' : 'Child'}</th><th>${isAr ? 'الأهداف' : 'Goals'}</th><th>${isAr ? 'المتقنة' : 'Mastered'}</th><th>${isAr ? 'الجلسات' : 'Sessions'}</th><th>${isAr ? 'الدقة' : 'Accuracy'}</th></tr>${rows}</table><pre dir="auto">${esc(text())}</pre></body></html>`);
+    if (printHtml(html, `${orgName} report`) === 'blocked') app.showNotification(tr('Your browser blocked the print window. Allow pop-ups, or copy the text instead.'));
   };
   const shareToParents = () => {
     const child = childrenList.find((c) => c.id === fChild);
@@ -158,7 +155,7 @@ export const ReportsTab: React.FC = () => {
           <button type="button" className={`${BTN_GHOST} flex items-center justify-center gap-1`} onClick={exportPdf} data-testid="export-pdf"><FileDown className="w-3.5 h-3.5" /> {tr(" Export PDF")}</button>
           <button type="button" disabled={!fChild} className={`${BTN_GHOST} col-span-2 md:col-span-1 flex items-center justify-center gap-1`} onClick={shareToParents} data-testid="share-parents"><Send className="w-3.5 h-3.5" /> {fChild ? tr('Share with the parents') : tr('Choose one child to share with their parents')}</button>
         </div>
-        <p className="text-[11px] text-[#6B6785]">{tr("PDF opens your browser’s print dialog (Arabic prints right-to-left). It may not work inside the phone app; use Copy there.")}</p>
+        <p className="text-[11px] text-[#6B6785]">{tr("PDF opens your browser’s print dialog, or the share sheet in the phone app (Arabic prints right-to-left).")}</p>
       </section>
 
       <section className="space-y-2" data-testid="saved-reports">

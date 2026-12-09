@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { tr, uiLocale } from '../../i18n/tr';
+import { isArabicUi, tr, uiLocale } from '../../i18n/tr';
 import { ChevronDown, Plus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Child, Target } from '../../types';
@@ -7,6 +7,7 @@ import { DISCIPLINE_LABEL, childOverview, isSoapNote, pendingGoals, returnedGoal
 import { HEALTH_LABEL, goalHealth, type GoalHealth } from '../../utils/supervision';
 import { parseMastery } from '../../utils/decisionSupport';
 import { GOAL_BANK } from '../../data/goalBank';
+import { bankGoalIn } from '../../data/goalBankAr';
 import { trialCounts } from './ReviewTab';
 import { MedicalRecordsPanel } from '../medical/MedicalRecords';
 import { ParentChat } from '../common/FamilyPanel';
@@ -242,11 +243,11 @@ const AddGoal: React.FC<{ childId: string; onClose: () => void }> = ({ childId, 
         <button type="button" className={`${BTN_GHOST} w-full`} onClick={() => setBank((v) => !v)} aria-expanded={bank} data-testid="goal-bank-toggle">{bank ? tr('Hide goal bank') : tr('Pick from the goal bank (approved wording)')}</button>
         {bank && (
           <div className="space-y-1.5" data-testid="goal-bank">
-            {GOAL_BANK.filter((b) => b.discipline === discipline).map((b) => (
-              <button key={b.name} type="button" className="w-full text-start rounded-xl border border-[#E8E2D9] dark:border-[#38325E] p-2.5 text-xs" onClick={() => { setName(b.name); setDomain(b.domain); setDef(b.operationalDefinition); setCrit(b.masteryCriterion); setPrompt(b.promptLevel); setBank(false); }}>
+            {GOAL_BANK.filter((b) => b.discipline === discipline).map((en) => { const b = bankGoalIn(en, isArabicUi()); return (
+              <button key={en.name} type="button" className="w-full text-start rounded-xl border border-[#E8E2D9] dark:border-[#38325E] p-2.5 text-xs" onClick={() => { setName(b.name); setDomain(b.domain); setDef(b.operationalDefinition); setCrit(b.masteryCriterion); setPrompt(b.promptLevel); setBank(false); }}>
                 <b className="block" dir="auto">{b.name}</b><span className="text-[#6B6785]">{b.masteryCriterion} · {b.domain}</span>
               </button>
-            ))}
+            ); })}
           </div>
         )}
         <Field label="Goal"><input aria-label={tr("Goal")} value={name} onChange={(e) => setName(e.target.value)} className={INPUT} dir="auto" /></Field>

@@ -157,3 +157,48 @@ test('English counts of one use the singular', async () => {
   assert.equal(singular('1 goals · 1 sessions this week · 1 children'), '1 goal · 1 session this week · 1 child');
   assert.equal(singular('11 sessions, 21 goals, 0.1 days, 1 session'), '11 sessions, 21 goals, 0.1 days, 1 session', 'only a lone 1');
 });
+
+test('the report narrative can be written in Arabic, with the same figures', async () => {
+  const { reportNarrative } = await import('../src/utils/supervision.ts');
+  const stats: any = { from: '2026-10-01', to: '2026-10-31', children: [{ name: 'Lama', goals: 2, sessions: 3, avgAccuracy: 80, trend: 5, mastered: 1, stalled: 1 }], totals: { goals: 2, mastered: 1, sessions: 3, avgPerformance: 70 }, therapists: [{ name: 'Dr A', sessions: 3, integrity: 90, ioa: null }], homePractice: { assigned: 3, completed: 1, percent: 33 }, behavior: { events: 2 } };
+  const en = reportNarrative(stats, 'Centre', 'All children');
+  const ar = reportNarrative(stats, 'Centre', 'كل الأطفال', true);
+  assert.match(en, /Clinical summary for Centre/);
+  assert.match(ar, /ملخص سريري لـ Centre/);
+  for (const n of ['80%', '70%', '90%', '33%']) assert.ok(ar.includes(n), `Arabic keeps ${n}`);
+  assert.match(ar, /في طفل واحد يوجد هدفان، أُتقن منها 1\. سُجّلت 3 جلسات/, 'one, two and three are worded correctly');
+  assert.match(ar, /ارتفاع 5 نقاط/);
+  assert.ok(!/[A-Za-z]{4,}/.test(ar.replace('Centre', '').replace('Lama', '').replace('Dr A', '').replace('IOA', '')), 'no English words left');
+});
+
+test('starter templates and the goal bank exist in Arabic, one for one', async () => {
+  const { STARTER_TEMPLATES, STARTER_TEMPLATES_AR } = await import('../src/data/starterTemplates.ts');
+  const { GOAL_BANK } = await import('../src/data/goalBank.ts');
+  const { GOAL_BANK_AR, bankGoalIn } = await import('../src/data/goalBankAr.ts');
+  const { parseMastery } = await import('../src/utils/decisionSupport.ts');
+  assert.equal(STARTER_TEMPLATES_AR.length, STARTER_TEMPLATES.length);
+  STARTER_TEMPLATES.forEach((s, i) => { assert.equal(STARTER_TEMPLATES_AR[i].kind, s.kind); assert.equal(STARTER_TEMPLATES_AR[i].steps.length, s.steps.length, s.title); assert.ok(/[؀-ۿ]/.test(STARTER_TEMPLATES_AR[i].title)); });
+  for (const g of GOAL_BANK) {
+    assert.ok(GOAL_BANK_AR[g.name], `Arabic for ${g.name}`);
+    const ar = bankGoalIn(g, true);
+    assert.ok(/[؀-ۿ]/.test(ar.name) && /[؀-ۿ]/.test(ar.operationalDefinition));
+    assert.deepEqual(parseMastery(ar.masteryCriterion, 0), parseMastery(g.masteryCriterion, 0), `the app reads the Arabic criterion the same way: ${g.name}`);
+    assert.equal(bankGoalIn(g, false).name, g.name);
+  }
+});
+
+test('inside the phone app, printing and saving files go through the app', async () => {
+  const sent: string[] = [];
+  (globalThis as any).window = { ReactNativeWebView: { postMessage: (m: string) => sent.push(m) } };
+  try {
+    const { printHtml, saveTextFile, parsePhoneRequest, inPhoneApp } = await import('../src/utils/phoneBridge.ts');
+    assert.equal(inPhoneApp(), true);
+    assert.equal(printHtml('<html>report</html>', 'Report'), 'app');
+    assert.equal(saveTextFile('supervision-2026-10.csv', 'a,b\n1,2', 'text/csv;charset=utf-8'), 'app');
+    assert.deepEqual(parsePhoneRequest(sent[0]), { type: 'print', html: '<html>report</html>', name: 'Report' });
+    assert.deepEqual(parsePhoneRequest(sent[1]), { type: 'file', name: 'supervision-2026-10.csv', mime: 'text/csv', text: 'a,b\n1,2' });
+    for (const junk of ['ready', '{"type":"print"}', '{"type":"file","name":""}', 'not json', '{"type":"other"}']) assert.equal(parsePhoneRequest(junk), null, junk);
+  } finally { delete (globalThis as any).window; }
+  const { inPhoneApp } = await import('../src/utils/phoneBridge.ts');
+  assert.equal(inPhoneApp(), false, 'a normal browser is not the phone app');
+});
