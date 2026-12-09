@@ -141,6 +141,11 @@ Approved and signed work is protected:
 * **Approved template:** only a supervisor changes or deletes it. Therapists and teachers read it under **Notes → Approved templates**.
 * **Signed report:** nobody changes or deletes it. Write a new report instead.
 
+Signatures and the supervision log:
+
+* **Signatures are written by the server.** When a supervisor signs off or reviews a session, signs a report or records an observation, the server writes who did it, their **credential** (the title the administrator set in Portals, for example BCBA) and the time. The device cannot type in another name or an earlier date, and saving the same decision again keeps the first stamp.
+* **Supervision hours:** the Staff tab compares each person's month with a target of 60 minutes, 2 contacts and 1 individual contact (`SUPERVISION_TARGET` in `src/utils/supervision.ts`). In the last ten days of the month, anyone behind is flagged. The month's log exports as CSV. These are defaults, not a legal rule: check them against your own board or employer.
+
 What a parent receives (sync and data export):
 
 * **Goals:** only approved ones, without the supervisor's review notes. The history keeps only the dates of approvals and edits.

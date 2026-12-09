@@ -313,6 +313,9 @@ export interface SavedSession {
   review?: {
     status: 'signed' | 'changes' | 'retrain';
     by: string;
+    /** The signer's account id and credential on file (for example BCBA). The server writes both, with the time. */
+    byId?: string;
+    credential?: string;
     at: string;
     note?: string;
     /** When the therapist acknowledged the decision. */
@@ -552,6 +555,8 @@ export interface Observation {
   goalName?: string;
   date: string; // yyyy-mm-dd
   type: 'live' | 'video' | 'meeting' | 'training';
+  /** One supervisee or a group. Older records without it count as individual, except meetings. */
+  format?: 'individual' | 'group';
   durationMin: number;
   steps: { label: string; score: FidelityScore }[];
   /** Treatment integrity: correct steps ÷ scored steps, or null when nothing was scored. */
@@ -562,6 +567,9 @@ export interface Observation {
   recheckDate?: string;
   observer: string;
   observerRole: string;
+  /** The observer's account id and credential on file. The server writes both. */
+  observerId?: string;
+  observerCredential?: string;
   at: string;
   /** The therapist acknowledged this feedback. */
   ackAt?: string;
@@ -596,6 +604,8 @@ export interface SavedReport {
   createdBy: string;
   createdAt: string;
   signedBy?: string;
+  signedById?: string;
+  signedCredential?: string;
   signedAt?: string;
   /** Headline numbers frozen when saved, so two months can be compared later. */
   snapshot: { goals: number; sessions: number; avgPerformance: number | null; integrity: number | null; ioa: number | null; mastered: number };

@@ -38,6 +38,8 @@ export interface SupervisionDeps {
   isServerMode: boolean;
   role: RoleType | null;
   userName: string;
+  /** The signed-in supervisor's credential on file, shown beside a signature. */
+  credential?: string;
   notify: (m: string) => void;
   org: PublicOrg;
   targets: Target[];
@@ -71,6 +73,7 @@ export interface NewObservation {
   childId: string;
   therapistName: string;
   therapistId?: string;
+  format?: Observation['format'];
   goalId?: string;
   goalName?: string;
   date: string;
@@ -261,7 +264,7 @@ export function useSupervision(d: SupervisionDeps) {
 
   const addFidelityObservation = (o: NewObservation) => {
     const { discipline, ...rec } = o;
-    const next: Observation = { id: uid('obs'), ...rec, observer: me, observerRole: d.role ?? 'supervisor', at: new Date().toISOString() };
+    const next: Observation = { id: uid('obs'), ...rec, observer: me, ...(d.credential ? { observerCredential: d.credential } : {}), observerRole: d.role ?? 'supervisor', at: new Date().toISOString() };
     setObservations((prev) => [next, ...prev]);
     d.addAudit('Observation recorded', `${o.therapistName} · ${o.type}${o.fidelity !== null ? ` · integrity ${o.fidelity}%` : ''}`);
     if (o.feedback.trim() || o.actionItems.trim()) {
@@ -326,7 +329,7 @@ export function useSupervision(d: SupervisionDeps) {
     return id;
   };
   const signReport = (id: string, narrative: string) => {
-    setSavedReports((prev) => prev.map((r) => (r.id === id ? { ...r, narrative, signedBy: me, signedAt: new Date().toISOString() } : r)));
+    setSavedReports((prev) => prev.map((r) => (r.id === id ? { ...r, narrative, signedBy: me, ...(d.credential ? { signedCredential: d.credential } : {}), signedAt: new Date().toISOString() } : r)));
     d.addAudit('Report signed', id);
     d.notify('Report signed.');
   };

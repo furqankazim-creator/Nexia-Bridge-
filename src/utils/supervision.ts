@@ -103,6 +103,41 @@ export function ioaTotalCount(a: number, b: number): number | null {
   return Math.round((Math.min(a, b) / Math.max(a, b)) * 100);
 }
 
+/**
+ * What a supervisee should get each month. These follow common ABA supervision rules (at least two contacts,
+ * one of them individual, and a minimum of minutes). They are the app's defaults, not a legal requirement:
+ * check them against your own board or employer.
+ */
+export interface SupervisionTarget { minutes: number; contacts: number; individual: number }
+export const SUPERVISION_TARGET: SupervisionTarget = { minutes: 60, contacts: 2, individual: 1 };
+
+export const formatOf = (o: Pick<Observation, 'format' | 'type'>): 'individual' | 'group' => o.format ?? (o.type === 'meeting' ? 'group' : 'individual');
+
+export interface SupervisionStatus {
+  minutes: number; contacts: number; individual: number; group: number;
+  needMinutes: number; needContacts: number; needIndividual: number;
+  metMinutes: boolean; metContacts: boolean; metIndividual: boolean; met: boolean;
+}
+
+/** One supervisee's month against the target: minutes, contacts, and how many were individual. */
+export function supervisionStatus(obs: Observation[], month: string, therapist: string, target: SupervisionTarget = SUPERVISION_TARGET): SupervisionStatus {
+  const mine = obs.filter((o) => o.date.startsWith(month) && o.therapistName === therapist && (o.durationMin || 0) > 0);
+  const minutes = mine.reduce((a, o) => a + o.durationMin, 0);
+  const individual = mine.filter((o) => formatOf(o) === 'individual').length;
+  const metMinutes = minutes >= target.minutes, metContacts = mine.length >= target.contacts, metIndividual = individual >= target.individual;
+  return { minutes, contacts: mine.length, individual, group: mine.length - individual, needMinutes: target.minutes, needContacts: target.contacts, needIndividual: target.individual, metMinutes, metContacts, metIndividual, met: metMinutes && metContacts && metIndividual };
+}
+
+const csvCell = (v: string | number) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+/** The month's supervision log as a CSV file: who was supervised, by whom, when, how long and in what format. */
+export function supervisionCsv(obs: Observation[], month: string, childName: (id: string) => string): string {
+  const head = ['Date', 'Supervisee', 'Supervisor', 'Credential', 'Type', 'Format', 'Minutes', 'Child'];
+  const rows = obs.filter((o) => o.date.startsWith(month)).sort((a, b) => a.date.localeCompare(b.date) || a.therapistName.localeCompare(b.therapistName))
+    .map((o) => [o.date, o.therapistName, o.observer, o.observerCredential ?? '', o.type, formatOf(o), o.durationMin, o.childId ? childName(o.childId) : '']);
+  return [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
+}
+
 /** Supervision minutes for one month (yyyy-mm), optionally for one therapist. */
 export const supervisionMinutes = (obs: Observation[], month: string, therapist?: string): number =>
   obs.filter((o) => o.date.startsWith(month) && (!therapist || o.therapistName === therapist)).reduce((a, o) => a + (o.durationMin || 0), 0);
@@ -168,7 +203,7 @@ export function therapistCards(input: { roster: RosterMember[]; assigned: Record
     .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name));
 }
 
-export interface SupervisionAlert { therapist: string; kind: 'integrity' | 'ioa' | 'no_observation' | 'overdue_review' | 'recheck'; text: string }
+export interface SupervisionAlert { therapist: string; kind: 'integrity' | 'ioa' | 'no_observation' | 'overdue_review' | 'recheck' | 'supervision_hours'; text: string }
 
 export function supervisionAlerts(cards: TherapistCard[], observations: Observation[], th: Thresholds = DEFAULT_THRESHOLDS, now = Date.now()): SupervisionAlert[] {
   const out: SupervisionAlert[] = [];
@@ -183,6 +218,17 @@ export function supervisionAlerts(cards: TherapistCard[], observations: Observat
       else if (since > th.observationDays) out.push({ therapist: c.name, kind: 'no_observation', text: `No observation for ${since} days (limit ${th.observationDays}).` });
     }
     if (c.oldestPendingDays !== null && c.oldestPendingDays > 7) out.push({ therapist: c.name, kind: 'overdue_review', text: `${c.notesPending} note(s) waiting for review, the oldest ${c.oldestPendingDays} days.` });
+  }
+  // In the last ten days of the month, anyone who has not yet had their required supervision is flagged.
+  const nowD = new Date(now);
+  const daysLeft = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0).getDate() - nowD.getDate();
+  if (daysLeft <= 10) {
+    const month = new Date(now).toISOString().slice(0, 7);
+    for (const c of cards) {
+      if (!(c.sessions > 0 || c.caseload > 0)) continue;
+      const st = supervisionStatus(observations, month, c.name);
+      if (!st.met) out.push({ therapist: c.name, kind: 'supervision_hours', text: `Supervision this month is behind: ${st.minutes} of ${st.needMinutes} min, ${st.contacts} of ${st.needContacts} contacts, ${st.individual} of ${st.needIndividual} individual.` });
+    }
   }
   for (const o of observations) if (o.recheckDate && o.recheckDate <= today) {
     const later = observations.some((x) => x.therapistName === o.therapistName && x.date > o.date);

@@ -120,5 +120,11 @@ export const SUPERVISOR_AR: Record<string, string> = {
   'Session "{0}" ({1}) was flagged for re-training: {2}': 'الجلسة «{0}» ({1}) حُوّلت لإعادة التدريب: {2}',
   'Observation feedback: {0} Action: {1}': 'ملاحظات المراقبة: {0} الإجراء: {1}', 'Observation feedback: {0}': 'ملاحظات المراقبة: {0}',
   'Training feedback: {0} Action: {1}': 'ملاحظات التدريب: {0} الإجراء: {1}', 'Training feedback: {0}': 'ملاحظات التدريب: {0}',
+  /* ---- supervision hours log ---- */
+  'Supervision hours': 'ساعات الإشراف', 'Month': 'الشهر', 'Met': 'مكتمل', 'Behind': 'متأخر', 'Export CSV': 'تصدير CSV', 'Copy log': 'نسخ السجل', 'Log copied.': 'تم نسخ السجل.',
+  'Format': 'الصيغة', 'Individual': 'فردي', 'Group': 'جماعي', 'Recorded by {0}': 'سجّله {0}',
+  'Each person should have at least {0} minutes, {1} contacts and {2} individual contact a month. These are the app’s defaults: check them against your own board or employer.': 'يجب أن يحصل كل شخص شهرياً على {0} دقيقة على الأقل، و{1} لقاءات، و{2} لقاء فردي. هذه إعدادات التطبيق الافتراضية: راجعها مع جهة الاعتماد أو جهة العمل.',
+  '{0} of {1} min': '{0} من {1} دقيقة', '{0} of {1} contacts': '{0} من {1} لقاءات', '{0} of {1} individual': '{0} من {1} فردي',
+  'Supervision this month is behind: {0} of {1} min, {2} of {3} contacts, {4} of {5} individual.': 'الإشراف هذا الشهر متأخر: {0} من {1} دقيقة، {2} من {3} لقاءات، {4} من {5} فردي.',
   '{0} min': '{0} دقيقة', '{0} h {1} min': '{0} ساعة {1} دقيقة', '{0} h': '{0} ساعة', 'all disciplines': 'جميع التخصصات', 'all therapists': 'جميع الأخصائيين',
 };

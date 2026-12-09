@@ -265,7 +265,7 @@ const ArchiveCard: React.FC<{
         </span>
         {ss.review && (
           <span data-testid="review-badge" className={`block mt-1 font-semibold ${ss.review.status === 'signed' ? 'text-emerald-700' : 'text-rose-700'}`} dir="auto">
-            {ss.review.status === 'signed' ? (isAr ? `اعتمدها ${ss.review.by}` : `Signed off by ${ss.review.by}`) : (isAr ? 'طلب المشرف تعديلات' : 'Changes requested') + (ss.review.note ? `: ${ss.review.note}` : '')}
+            {ss.review.status === 'signed' ? (isAr ? `اعتمدها ${ss.review.by}${ss.review.credential ? `، ${ss.review.credential}` : ''} · ${new Date(ss.review.at).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn')}` : `Signed off by ${ss.review.by}${ss.review.credential ? `, ${ss.review.credential}` : ''} · ${new Date(ss.review.at).toLocaleDateString('en-GB')}`) : (isAr ? 'طلب المشرف تعديلات' : 'Changes requested') + (ss.review.note ? `: ${ss.review.note}` : '')}
           </span>
         )}
       </div>

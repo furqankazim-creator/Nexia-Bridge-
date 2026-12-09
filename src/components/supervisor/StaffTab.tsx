@@ -4,7 +4,7 @@ import { AlertTriangle, Plus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { FidelityScore, Observation } from '../../types';
 import { DISCIPLINE_LABEL } from '../../utils/org';
-import { fidelityPercent, ioaTotalCount, ioaTrialByTrial, supervisionAlerts, supervisionMinutes, therapistCards } from '../../utils/supervision';
+import { fidelityPercent, formatOf, ioaTotalCount, ioaTrialByTrial, supervisionAlerts, supervisionCsv, supervisionMinutes, supervisionStatus, SUPERVISION_TARGET, therapistCards } from '../../utils/supervision';
 import { stepsFor } from '../../data/fidelityChecklists';
 import { BTN, BTN_GHOST, CARD, Chip, Empty, Field, INPUT, Pill, Sheet } from './ui';
 
@@ -35,6 +35,7 @@ export const StaffTab: React.FC = () => {
   const cards = useMemo(() => therapistCards({ roster, assigned, sessions: savedSessions, observations: fidelityObservations }), [roster, assigned, savedSessions, fidelityObservations]);
   const alerts = useMemo(() => supervisionAlerts(cards, fidelityObservations, thresholds), [cards, fidelityObservations, thresholds]);
   const ym = new Date().toISOString().slice(0, 7);
+  const [month, setMonth] = useState(ym);
   const shownLog = fidelityObservations.filter((o) => !log || o.therapistName === log).sort((a, b) => b.date.localeCompare(a.date));
   const childName = (id: string) => childrenList.find((c) => c.id === id)?.name ?? '';
 
@@ -79,10 +80,32 @@ export const StaffTab: React.FC = () => {
       ))}
       </div>
 
-      <section className={`${CARD} space-y-2`} data-testid="hours-tally">
-        <p className="text-xs font-bold">{tr("Supervision hours this month")}</p>
-        {cards.map((c) => <div key={c.name} className="flex justify-between text-xs"><span>{c.name}</span><b className="tabular-nums">{hrs(supervisionMinutes(fidelityObservations, ym, c.name))}</b></div>)}
-        <div className="flex justify-between text-xs border-t border-[#E8E2D9] dark:border-[#38325E] pt-1.5"><span>{tr("Total")}</span><b className="tabular-nums" data-testid="hours-total">{hrs(supervisionMinutes(fidelityObservations, ym))}</b></div>
+      <section className={`${CARD} space-y-2.5`} data-testid="hours-tally">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold">{tr("Supervision hours")}</p>
+          <input type="month" aria-label={tr("Month")} value={month} max={ym} onChange={(e) => e.target.value && setMonth(e.target.value)} className={`${INPUT} !w-auto !text-xs !py-1.5`} />
+        </div>
+        <p className="text-[11px] text-[#6B6785]">{tr(`Each person should have at least ${SUPERVISION_TARGET.minutes} minutes, ${SUPERVISION_TARGET.contacts} contacts and ${SUPERVISION_TARGET.individual} individual contact a month. These are the app’s defaults: check them against your own board or employer.`)}</p>
+        {cards.map((c) => {
+          const st = supervisionStatus(fidelityObservations, month, c.name);
+          return (
+            <div key={c.name} className="rounded-xl bg-[#FAF6F0] dark:bg-[#252044] p-2.5 space-y-1" data-testid="hours-row">
+              <div className="flex items-center justify-between gap-2"><b className="text-xs">{c.name}</b>{st.met ? <Pill tone="green">{tr("Met")}</Pill> : <Pill tone="amber">{tr("Behind")}</Pill>}</div>
+              <p className="text-[11px] tabular-nums text-[#6B6785]">
+                <span className={st.metMinutes ? 'text-emerald-700' : ''}>{tr(`${st.minutes} of ${st.needMinutes} min`)}</span> · <span className={st.metContacts ? 'text-emerald-700' : ''}>{tr(`${st.contacts} of ${st.needContacts} contacts`)}</span> · <span className={st.metIndividual ? 'text-emerald-700' : ''}>{tr(`${st.individual} of ${st.needIndividual} individual`)}</span>
+              </p>
+            </div>
+          );
+        })}
+        <div className="flex justify-between text-xs border-t border-[#E8E2D9] dark:border-[#38325E] pt-1.5"><span>{tr("Total")}</span><b className="tabular-nums" data-testid="hours-total">{hrs(supervisionMinutes(fidelityObservations, month))}</b></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={BTN_GHOST} data-testid="export-hours" onClick={() => {
+            const csv = supervisionCsv(fidelityObservations, month, childName);
+            const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+            const a = document.createElement('a'); a.href = url; a.download = `supervision-${month}.csv`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+          }}>{tr("Export CSV")}</button>
+          <button type="button" className={BTN_GHOST} onClick={async () => { try { await navigator.clipboard.writeText(supervisionCsv(fidelityObservations, month, childName)); app.showNotification(tr('Log copied.')); } catch { app.showNotification(tr('Copy is not available here.')); } }}>{tr("Copy log")}</button>
+        </div>
       </section>
 
       <section className="space-y-2" aria-label={tr("Supervision log")}>
@@ -92,7 +115,7 @@ export const StaffTab: React.FC = () => {
         <div className="space-y-2 md:space-y-0 md:grid md:grid-cols-2 md:gap-4">
         {shownLog.map((o) => (
           <article key={o.id} className={`${CARD} !p-3 space-y-1`} data-testid="log-entry">
-            <div className="flex items-start justify-between gap-2"><div><b className="text-sm">{o.therapistName}</b><p className="text-xs text-[#6B6785]">{tr(`${TYPE_LABEL[o.type]} · ${dateOf(o.date)} · ${o.durationMin} min${o.childId && childName(o.childId) ? ` · ${childName(o.childId)}` : ''}`)}</p></div>
+            <div className="flex items-start justify-between gap-2"><div><b className="text-sm">{o.therapistName}</b><p className="text-xs text-[#6B6785]">{tr(`${TYPE_LABEL[o.type]} · ${dateOf(o.date)} · ${o.durationMin} min${o.childId && childName(o.childId) ? ` · ${childName(o.childId)}` : ''}`)} · {tr(formatOf(o) === 'group' ? 'Group' : 'Individual')}</p><p className="text-[11px] text-[#6B6785]">{tr(`Recorded by ${o.observer}${o.observerCredential ? `, ${o.observerCredential}` : ''}`)}</p></div>
               <span className="flex flex-col items-end gap-1">{o.fidelity !== null && <Pill tone={o.fidelity < thresholds.integrityMin ? 'red' : 'green'}>{tr(`Integrity ${o.fidelity}%`)}</Pill>}{o.ioa && <Pill tone={o.ioa.percent < thresholds.ioaMin ? 'red' : 'green'}>{tr(`IOA ${o.ioa.percent}%`)}</Pill>}</span></div>
             {o.goalName && <p className="text-xs" dir="auto">{tr(`Goal: ${o.goalName}`)}</p>}
             {o.feedback && <p className="text-xs" dir="auto"><b>{tr("Feedback:")}</b> {o.feedback}</p>}
@@ -119,6 +142,7 @@ const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: str
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [type, setType] = useState<Observation['type']>('live');
   const [minutes, setMinutes] = useState('45');
+  const [format, setFormat] = useState<'individual' | 'group'>('individual');
   const [steps, setSteps] = useState<{ label: string; score: FidelityScore }[]>(() => stepsFor(roster.find((r) => r.name === initialTherapist)?.role).map((label) => ({ label, score: 'correct' })));
   const [touched, setTouched] = useState(false);
   const [newStep, setNewStep] = useState('');
@@ -154,7 +178,7 @@ const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: str
         e.preventDefault(); setTried(true); if (err) return;
         addFidelityObservation({
           childId: activeChildId || childrenList[0]?.id || '',
-          therapistName: therapist, therapistId: roster.find((r) => r.name === therapist)?.id, discipline: roster.find((r) => r.name === therapist)?.role, goalId: goalId || undefined, goalName: goals.find((g) => g.id === goalId)?.name,
+          therapistName: therapist, format, therapistId: roster.find((r) => r.name === therapist)?.id, discipline: roster.find((r) => r.name === therapist)?.role, goalId: goalId || undefined, goalName: goals.find((g) => g.id === goalId)?.name,
           date, type, durationMin: mins, steps: training ? [] : steps, fidelity, competencies: comps.length ? comps : undefined,
           ioa: useIoa && ioaPercent !== null ? { method, percent: ioaPercent, a: Number(a), b: method === 'trial' ? Number(trials) : Number(b), ...(method === 'trial' ? { trials: Number(trials) } : {}) } : null,
           feedback: feedback.trim(), actionItems: action.trim(), recheckDate: recheck || undefined,
@@ -171,7 +195,8 @@ const ObservationForm: React.FC<{ initialTherapist?: string; roster: { name: str
           <Field label="Minutes"><input aria-label={tr("Minutes")} inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={INPUT} /></Field>
           <Field label="Re-check"><input aria-label={tr("Re-check date")} type="date" value={recheck} onChange={(e) => setRecheck(e.target.value)} className={`${INPUT} !px-2`} /></Field>
         </div>
-        <Field label="Type"><div className="flex flex-wrap gap-2">{(Object.keys(TYPE_LABEL) as Observation['type'][]).map((t) => <Chip key={t} on={type === t} onClick={() => setType(t)}>{TYPE_LABEL[t]}</Chip>)}</div></Field>
+        <Field label="Type"><div className="flex flex-wrap gap-2">{(Object.keys(TYPE_LABEL) as Observation['type'][]).map((t) => <Chip key={t} on={type === t} onClick={() => { setType(t); setFormat(t === 'meeting' ? 'group' : 'individual'); }}>{TYPE_LABEL[t]}</Chip>)}</div></Field>
+        <Field label="Format"><div className="flex flex-wrap gap-2"><Chip on={format === 'individual'} onClick={() => setFormat('individual')}>Individual</Chip><Chip on={format === 'group'} onClick={() => setFormat('group')}>Group</Chip></div></Field>
 
         {!training && (
           <div className="space-y-2" data-testid="fidelity-checklist">

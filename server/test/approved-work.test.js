@@ -47,7 +47,8 @@ test('approved and signed work cannot be changed by a therapist', async () => {
     await put(T, 'savedSessions', 'ses', { notes: 'changed', summary: { percentIndependent: 95 }, review: { status: 'signed', ackAt: 'later' }, commentsAckAt: 'later' });
     const ses = await data('ses');
     assert.deepEqual([ses.notes, ses.summary.percentIndependent], ['original', 40]);
-    assert.deepEqual([ses.review, ses.commentsAckAt, ses.comments[0].text], [{ status: 'signed', by: 'Sup', ackAt: 'later' }, 'later', 'good']);
+    const { at: _at, byId: _id, ...signature } = ses.review; // the server adds who signed and when
+    assert.deepEqual([signature, ses.commentsAckAt, ses.comments[0].text], [{ status: 'signed', by: 'Sup', ackAt: 'later' }, 'later', 'good']);
 
     // an approved goal: progress is free, wording asks for approval again
     const goal = { name: 'Two words', domain: 'Language', operationalDefinition: 'says two', masteryCriterion: '80%', criterionThreshold: 80 };

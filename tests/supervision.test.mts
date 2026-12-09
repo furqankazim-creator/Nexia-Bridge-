@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_THRESHOLDS, fidelityPercent, goalHealth, ioaTotalCount, ioaTrialByTrial, monthRange, reportStats, supervisionAlerts, supervisionMinutes, therapistCards } from '../src/utils/supervision.ts';
+import { DEFAULT_THRESHOLDS, fidelityPercent, goalHealth, ioaTotalCount, ioaTrialByTrial, monthRange, reportStats, supervisionAlerts, supervisionCsv, supervisionMinutes, supervisionStatus, therapistCards } from '../src/utils/supervision.ts';
 import { orgStats, pendingGoals, returnedGoals } from '../src/utils/org.ts';
 
 const NOW = Date.parse('2026-10-20T12:00:00Z');
@@ -109,4 +109,37 @@ test('org statistics count only goals of the children in scope and average only 
   assert.equal(o.avgPerformance, 80);
   assert.equal(pendingGoals(targets).length, 1);
   assert.equal(returnedGoals([goal({ approvalStatus: 'needs_review' }), goal({ approvalStatus: 'rejected' }), goal()] as any).length, 2);
+});
+
+const ob = (o: any = {}) => ({ id: 'o', childId: 'c1', therapistName: 'Dr A', date: '2026-10-05', type: 'live', durationMin: 30, steps: [], fidelity: 90, ioa: null, feedback: '', actionItems: '', observer: 'Rebecca', observerRole: 'supervisor', at: '2026-10-05T10:00:00Z', ...o });
+
+test('monthly supervision against the target', () => {
+  const none = supervisionStatus([], '2026-10', 'Dr A');
+  assert.deepEqual([none.minutes, none.contacts, none.individual, none.met], [0, 0, 0, false]);
+  const one = supervisionStatus([ob({ durationMin: 45 }), ob({ therapistName: 'Other', durationMin: 90 }), ob({ date: '2026-09-30', durationMin: 60 })] as any, '2026-10', 'Dr A');
+  assert.deepEqual([one.minutes, one.contacts, one.individual, one.metMinutes, one.metContacts, one.met], [45, 1, 1, false, false, false], 'only this person and this month');
+  const met = supervisionStatus([ob({ durationMin: 40 }), ob({ id: 'o2', type: 'meeting', durationMin: 30 })] as any, '2026-10', 'Dr A');
+  assert.deepEqual([met.minutes, met.contacts, met.individual, met.group, met.met], [70, 2, 1, 1, true], 'a meeting counts as a group contact');
+  const groupOnly = supervisionStatus([ob({ type: 'meeting', durationMin: 40 }), ob({ id: 'o2', type: 'training', format: 'group', durationMin: 40 })] as any, '2026-10', 'Dr A');
+  assert.deepEqual([groupOnly.metMinutes, groupOnly.metContacts, groupOnly.metIndividual, groupOnly.met], [true, true, false, false], 'two group contacts are not an individual one');
+  assert.equal(supervisionStatus([ob({ durationMin: 0 })] as any, '2026-10', 'Dr A').contacts, 0, 'a zero-minute entry is not a contact');
+});
+
+test('the supervision log exports as CSV', () => {
+  const csv = supervisionCsv([ob({ observerCredential: 'BCBA' }), ob({ id: 'o2', therapistName: 'Smith, Jo', date: '2026-10-02', type: 'meeting' }), ob({ id: 'o3', date: '2026-09-01' })] as any, '2026-10', (id) => (id === 'c1' ? 'Lama "L"' : '')).split('\n');
+  assert.equal(csv[0], 'Date,Supervisee,Supervisor,Credential,Type,Format,Minutes,Child');
+  assert.equal(csv.length, 3, 'only the month, plus the header');
+  assert.equal(csv[1], '2026-10-02,"Smith, Jo",Rebecca,,meeting,group,30,"Lama ""L"""', 'sorted by date, quoted where needed');
+  assert.equal(csv[2], '2026-10-05,Dr A,Rebecca,BCBA,live,individual,30,"Lama ""L"""');
+});
+
+test('late in the month, anyone behind on supervision is flagged', () => {
+  const cards = therapistCards({ roster: [{ name: 'Dr A', role: 'speech' }], assigned: { 'Dr A': ['c1'] }, sessions: [], observations: [] as any, now: Date.parse('2026-10-25T12:00:00Z') });
+  const early = supervisionAlerts(cards, [ob()] as any, DEFAULT_THRESHOLDS, Date.parse('2026-10-10T12:00:00Z'));
+  assert.ok(!early.some((a) => a.kind === 'supervision_hours'), 'not before the last ten days');
+  const late = supervisionAlerts(cards, [ob()] as any, DEFAULT_THRESHOLDS, Date.parse('2026-10-25T12:00:00Z'));
+  const a = late.find((x) => x.kind === 'supervision_hours');
+  assert.ok(a && /30 of 60 min, 1 of 2 contacts, 1 of 1 individual/.test(a.text), a?.text);
+  const ok = supervisionAlerts(cards, [ob({ durationMin: 40 }), ob({ id: 'o2', durationMin: 40 })] as any, DEFAULT_THRESHOLDS, Date.parse('2026-10-25T12:00:00Z'));
+  assert.ok(!ok.some((x) => x.kind === 'supervision_hours'), 'met');
 });

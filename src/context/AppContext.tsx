@@ -128,6 +128,8 @@ interface AppContextType extends SupervisionApi {
   currentUserName: string;
   /** The signed-in account's id (null in the offline demo). */
   currentUserId: string | null;
+  /** The credential on file for the signed-in person (for example BCBA), or an empty text. */
+  currentUserCredential: string;
   logout: () => void;
   /** Staff only: the invite code to give each family. */
   inviteCodes: { id: string; name: string; inviteCode?: string }[];
@@ -710,7 +712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { review: _r, ...rest } = s;
         return rest;
       }
-      return { ...s, review: { status: decision, by: currentUserName, at: new Date().toISOString(), ...(note?.trim() ? { note: note.trim() } : {}) } };
+      return { ...s, review: { status: decision, by: currentUserName, ...(serverUser?.title ? { credential: serverUser.title } : {}), at: new Date().toISOString(), ...(note?.trim() ? { note: note.trim() } : {}) } };
     }));
     const label = `${s0.targetName} · ${s0.therapistName}`;
     if (decision === 'signed') addAudit('Session signed off', label);
@@ -740,6 +742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isServerMode,
     role,
     userName: currentUserName,
+    credential: serverUser?.title || undefined,
     notify: showNotification,
     org,
     targets,
@@ -1307,6 +1310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isServerMode,
         currentUserName,
         currentUserId: serverUser?.id ?? null,
+        currentUserCredential: serverUser?.title ?? '',
         logout: auth.logout,
         inviteCodes: auth.children_,
         markContactRead,

@@ -36,7 +36,8 @@ test('what a supervisor decides cannot be forged, changed or removed by a therap
     await put(S, 'savedSessions', 'ses', { review: { status: 'changes', note: 'redo' }, comments: [{ text: 'see me' }] });
     await put(T, 'savedSessions', 'ses', { review: { status: 'signed', ackAt: '2026-11-28T10:00:00Z' }, commentsAckAt: '2026-11-28T10:00:00Z' });
     const ses = await data('ses');
-    assert.deepEqual(ses.review, { status: 'changes', note: 'redo', ackAt: '2026-11-28T10:00:00Z' }, 'only the read mark is the therapist’s');
+    const { at: _at, byId: _id, ...signature } = ses.review; // the server adds who decided and when
+    assert.deepEqual(signature, { status: 'changes', note: 'redo', by: 'Sup', ackAt: '2026-11-28T10:00:00Z' }, 'only the read mark is the therapist’s');
     assert.equal(ses.comments[0].text, 'see me');
     assert.equal((await del(T, 'savedSessions', 'ses')).status, 403);
 

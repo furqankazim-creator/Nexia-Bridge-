@@ -526,6 +526,28 @@ export function createApp({
     }
     // A signed report is final. A correction is a new report.
     if (col === 'reports' && was?.signedBy) next = { ...was };
+    // The signature is the server's, not the device's: who signed, their credential on file and the time are
+    // written here, so they cannot be typed in or backdated. A decision that is saved again keeps its first stamp.
+    if (supervises) {
+      const stamp = { by: req.user.name, byId: String(req.user._id), credential: req.user.title || '', at: new Date().toISOString() };
+      if (col === 'savedSessions' && next.review) {
+        const first = !was?.review || was.review.status !== next.review.status;
+        next.review = first ? { ...next.review, ...stamp } : { ...next.review, by: was.review.by, byId: was.review.byId, credential: was.review.credential, at: was.review.at };
+        if (!next.review.credential) delete next.review.credential;
+        if (next.review.byId === undefined) delete next.review.byId;
+      }
+      if (col === 'observations') {
+        // Who recorded the observation and when is the server's word too. An edit keeps the first stamp.
+        Object.assign(next, was ? { observer: was.observer, observerId: was.observerId, observerCredential: was.observerCredential, at: was.at } : { observer: stamp.by, observerId: stamp.byId, observerCredential: stamp.credential, at: stamp.at });
+        if (!next.observerCredential) delete next.observerCredential;
+        if (!next.observerId) delete next.observerId;
+      }
+      if (col === 'reports' && !was?.signedBy) {
+        delete next.signedById; delete next.signedCredential;
+        if (next.signedBy && !was?.signedBy) Object.assign(next, { signedBy: stamp.by, signedById: stamp.byId, signedCredential: stamp.credential, signedAt: stamp.at });
+        else if (!next.signedBy) delete next.signedAt;
+      }
+    }
     if (policy.write === 'staff' && !clinical) {
       // Parents may only change the allowed fields of a task that already exists.
       if (!policy.parentFields || !existing || existing.deleted) return res.status(403).json({ error: 'Only staff can change this.' });

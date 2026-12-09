@@ -62,7 +62,7 @@ export const ReportsTab: React.FC = () => {
     if (sign) app.signReport(id, narrative);
     setEdited(false);
   };
-  const text = () => `${narrative}\n\n— ${currentUserName}`;
+  const text = () => `${narrative}\n\n— ${currentUserName}${app.currentUserCredential ? `, ${app.currentUserCredential}` : ''}`;
   const copy = async () => { try { await navigator.clipboard.writeText(text()); app.showNotification(tr('Report copied.')); } catch { app.showNotification(tr('Copy is not available here.')); } };
   const exportPdf = () => {
     const w = window.open('', '_blank');
@@ -167,7 +167,7 @@ export const ReportsTab: React.FC = () => {
         <div className="space-y-2 md:space-y-0 md:grid md:grid-cols-2 md:gap-4">
         {savedReports.map((r) => (
           <article key={r.id} className={`${CARD} !p-3 space-y-1.5`} data-testid="saved-report">
-            <div className="flex items-start justify-between gap-2"><div><b className="text-sm">{shortDate(r.from)} – {shortDate(r.to)}</b><p className="text-xs text-[#6B6785]">{r.scope.split(', ').map((part) => tr(part)).join(language === 'ar' ? '، ' : ', ')}</p></div>{r.signedBy ? <Pill tone="green">{tr(`Signed by ${r.signedBy}`)}</Pill> : <Pill tone="amber">{tr("Draft")}</Pill>}</div>
+            <div className="flex items-start justify-between gap-2"><div><b className="text-sm">{shortDate(r.from)} – {shortDate(r.to)}</b><p className="text-xs text-[#6B6785]">{r.scope.split(', ').map((part) => tr(part)).join(language === 'ar' ? '، ' : ', ')}</p></div>{r.signedBy ? <Pill tone="green">{tr(`Signed by ${r.signedBy}${r.signedCredential ? `, ${r.signedCredential}` : ''}`)} · {shortDate((r.signedAt ?? r.createdAt).slice(0, 10))}</Pill> : <Pill tone="amber">{tr("Draft")}</Pill>}</div>
             <p className="text-xs text-[#6B6785]">{tr(`${r.snapshot.goals} goals · ${r.snapshot.sessions} sessions · performance ${pct(r.snapshot.avgPerformance)}`)}</p>
             <div className="flex flex-wrap gap-2 items-center">
               <button type="button" className={BTN_GHOST} onClick={() => setOpenId(openId === r.id ? null : r.id)}>{openId === r.id ? tr('Close') : tr('Open')}</button>
