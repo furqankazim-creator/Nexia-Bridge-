@@ -14,6 +14,7 @@ import { TargetEditorModal } from './TargetEditorModal';
 import { TargetsPanel } from '../common/TargetsPanel';
 import type { Target } from '../../types';
 import { ShareToTeamModal } from '../common/ShareToTeamModal';
+import { hasRecordedData } from '../../utils/therapyReport';
 import { planSectionText, tasksSummary, FUNCTION_NAME } from '../../utils/behaviorReport';
 import { summarizeAbc } from '../../utils/abcAnalysis';
 import { 
@@ -106,8 +107,10 @@ export const BehaviorPortal: React.FC = () => {
 
   // Active target for DTT session
   // A child with no behavior goal yet gets a placeholder (nothing can be saved against it), never another child's goal.
+  const behaviorGoals = targets.filter(t => t.discipline === 'behavior' && t.childId === activeChild.id);
+  const [behaviorTargetId, setBehaviorTargetId] = useState('');
   const behaviorTarget: Target =
-    targets.find(t => t.discipline === 'behavior' && t.childId === activeChild.id) ??
+    behaviorGoals.find(t => t.id === behaviorTargetId) ?? behaviorGoals[0] ??
     { id: '', childId: activeChild.id, discipline: 'behavior', name: 'No behavior goal yet', domain: '', operationalDefinition: '', materials: [], procedureSteps: [], masteryCriterion: '90% across 3 sessions', criterionThreshold: 90, currentPerformance: 0, status: 'baseline', suggestedAction: '', suggestedNextStep: '', approvalStatus: 'approved', lastThreeSessions: [] };
 
   // Previous scores for this child + target (oldest first) feed trials-to-criterion.
@@ -157,6 +160,10 @@ export const BehaviorPortal: React.FC = () => {
       return;
     }
     const summary = ds.buildSummary(plan);
+    if (!hasRecordedData(summary)) {
+      showNotification(isAr ? 'سجّل شيئاً في ورقة البيانات أولاً.' : 'Record something on the datasheet first.');
+      return;
+    }
     saveSession(buildSessionPayload(sessionNotes));
 
     if ((summary.percentIndependent ?? 0) >= 90) {
@@ -248,6 +255,12 @@ Notes: ${sessionNotes}`;
       onAdd={() => setEditingTarget(null)}
       onEdit={t => setEditingTarget(t)}
       onReport={() => setShowReportModal(true)}
+      onLaunch={x => {
+        setBehaviorTargetId(x.id);
+        setSessionSubView('datasheet');
+        setActiveTab('Today');
+        showNotification(isAr ? `هدف الجلسة: ${x.name}` : `Session goal: ${x.name}`);
+      }}
     />
   );
 
@@ -296,6 +309,14 @@ Notes: ${sessionNotes}`;
   };
 
   const handleSaveSoapNote = () => {
+    if (!behaviorTarget.id) {
+      showNotification(isAr ? 'أضف هدفاً سلوكياً أولاً من تبويب الأهداف.' : 'Add a behavior goal first (Targets tab).');
+      return;
+    }
+    if (![soapSubjective, soapObjective, soapAssessment, soapPlan].some(x => x.trim())) {
+      showNotification(isAr ? 'اكتب جزءاً واحداً على الأقل من الملاحظة أولاً.' : 'Write at least one part of the note first.');
+      return;
+    }
     saveSession(buildSessionPayload(`[SOAP NOTE]\nS: ${soapSubjective}\nO: ${soapObjective}\nA: ${soapAssessment}\nP: ${soapPlan}`));
 
     triggerConfetti();
@@ -544,6 +565,23 @@ Notes: ${sessionNotes}`;
           />
         ) :
         (
+          <>
+          {sessionSubView === 'datasheet' && behaviorGoals.length > 1 && (
+            <section className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-4 shadow-card space-y-2.5 mb-3" data-testid="session-bar">
+              <span className="text-xs font-bold text-[#1F1B3A] dark:text-white">{isAr ? 'هدف الجلسة (تبديل سريع):' : 'Session goal (fast switch):'}</span>
+              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label={isAr ? 'هدف الجلسة' : 'Session goal'}>
+                {behaviorGoals.map(g => {
+                  const on = g.id === behaviorTarget.id;
+                  return (
+                    <button key={g.id} type="button" role="tab" aria-selected={on} onClick={() => setBehaviorTargetId(g.id)}
+                      className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition active:scale-95 ${on ? 'bg-[#0F766E] border-[#0F766E] text-white' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E] text-[#1F1B3A] dark:text-gray-200'}`}>
+                      {g.name.length > 26 ? `${g.name.slice(0, 25)}…` : g.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <BehaviorDatasheetViews
             ds={ds}
             plan={plan}
@@ -561,6 +599,7 @@ Notes: ${sessionNotes}`;
             onAddMeasure={handleAddMeasure}
             notify={showNotification}
           />
+          </>
         )
       )}
       {activeTab.toLowerCase() === 'targets' && renderTargetsTab()}

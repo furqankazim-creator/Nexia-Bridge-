@@ -14,6 +14,16 @@ export interface TherapyReportInput {
 }
 
 /** One line per measure that was actually recorded; unrecorded measures are left out. */
+/** True when the datasheet holds a real figure. "0 trials scored" or a count of zero with no timer is not a result. */
+export const hasRecordedData = (s: SavedSession['summary']): boolean =>
+  summaryLines({
+    ...s,
+    percentIndependent: s.scoredTrials > 0 ? s.percentIndependent : null,
+    frequency: s.frequency ? s.frequency : null,
+    ratePerMinute: s.ratePerMinute ? s.ratePerMinute : null,
+    meanDurationSec: s.meanDurationSec ? s.meanDurationSec : null,
+  }).length > 0;
+
 export const summaryLines = (s: SavedSession['summary']): string[] => {
   const out: string[] = [];
   if (s.percentIndependent !== null) out.push(`Independent: ${s.percentIndependent}% (${s.scoredTrials} trials)`);

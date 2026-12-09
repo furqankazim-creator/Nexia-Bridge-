@@ -14,7 +14,7 @@ import { GoalModal, OT_DOMAINS, REMEDIAL_DOMAINS, SPEECH_DOMAINS } from './GoalM
 import { BehaviorDatasheetViews, DatasheetView } from '../behavior/BehaviorDatasheetViews';
 import { BehaviorGraphs, MetricDef } from '../behavior/BehaviorGraphs';
 import { useBehaviorDatasheet } from '../../hooks/useBehaviorDatasheet';
-import { summaryLines, therapyReportText } from '../../utils/therapyReport';
+import { hasRecordedData, summaryLines, therapyReportText } from '../../utils/therapyReport';
 import { primaryPercent } from '../../utils/primaryPercent';
 import type { SavedSession, Target, TherapyRole } from '../../types';
 
@@ -233,7 +233,8 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
   const saveDatasheet = () => {
     if (!requireGoal()) return;
     const lines = summaryLines(summary);
-    saveSession(payload(lines.length ? lines.join(' · ') : 'Datasheet saved with no measures recorded.'));
+    if (!hasRecordedData(summary)) { showNotification(t('Record something on the datasheet first.', 'سجّل شيئاً في ورقة البيانات أولاً.')); return; }
+    saveSession(payload(lines.join(' · ')));
     setSessionStart(Date.now());
     onSessionSaved?.();
     const main = primaryPercent(summary);
@@ -243,6 +244,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
 
   const saveSoap = () => {
     if (!requireGoal()) return;
+    if (![soapS, soapO, soapA, soapP].some((x) => x.trim())) { showNotification(t('Write at least one part of the note first.', 'اكتب جزءاً واحداً على الأقل من الملاحظة أولاً.')); return; }
     saveSession(payload(`[SOAP NOTE]\nS: ${soapS}\nO: ${soapO}\nA: ${soapA}\nP: ${soapP}`));
     triggerConfetti();
     showNotification(t('Official SOAP note saved to the child record.', 'تم حفظ ملاحظة SOAP في سجل الطفل.'));

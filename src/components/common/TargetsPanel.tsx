@@ -101,6 +101,7 @@ export const TargetsPanel: React.FC<Props> = ({ isAr, targets, sessions, title, 
             </div>
             {target.approvalStatus === 'awaiting_approval' && <p data-testid="approval-badge" className="text-xs rounded-xl bg-amber-50 text-amber-800 px-3 py-2">{t('Awaiting supervisor approval', 'بانتظار موافقة المشرف')}</p>}
             {target.approvalStatus === 'needs_review' && <p data-testid="approval-badge" className="text-xs rounded-xl bg-rose-50 text-rose-800 px-3 py-2" dir="auto">{t('Supervisor asked for changes', 'طلب المشرف تعديلات')}{target.reviewNote ? `: ${target.reviewNote}` : ''}</p>}
+            {target.approvalStatus === 'rejected' && <p data-testid="approval-badge" className="text-xs rounded-xl bg-rose-50 text-rose-800 px-3 py-2" dir="auto">{t('Supervisor rejected this goal', 'رفض المشرف هذا الهدف')}{target.reviewNote ? `: ${target.reviewNote}` : ''}</p>}
             {target.approvalStatus === 'approved' && <p data-testid="approval-badge" className="text-xs rounded-xl bg-emerald-50 text-emerald-800 px-3 py-2">{t('Approved by supervisor', 'اعتمده المشرف')}</p>}
             <button type="button" onClick={() => onEdit(target)} className="text-xs font-semibold text-[#0F766E] underline">{t(`Edit ${noun.en}`, 'تعديل الهدف')}</button>
 
