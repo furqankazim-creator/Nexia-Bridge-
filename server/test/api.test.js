@@ -425,13 +425,24 @@ test('admin creates accounts with a role, centre and linked children', async () 
   assert.equal((await post(A, '/api/admin/children', { name: 'Invalid birth date', dateOfBirth: '2020-02-31' })).status, 400);
   const a = await post(A, '/api/admin/children', {
     name: 'Noor Test', centerId: cA.id, preferredName: 'Noor', dateOfBirth: '2018-05-10', enrolmentDate: '2025-04-01',
+    gender: 'female', nationalId: '1098765432', primaryLanguage: 'Arabic',
+    diagnosis: 'Autism Spectrum Disorder', supportLevel: 'level_2',
+    medicalAlerts: 'Peanut allergy', intakeNotes: 'Uses picture schedule',
+    guardianName: 'Maha Test', guardianRelation: 'Mother', guardianPhone: '+966501234567', emergencyContact: 'Salem Test +966509876543',
+    school: 'Al-Rowad School', classroom: 'KG-2',
   });
   assert.equal(a.status, 201);
   assert.equal(a.body.child.centerId, cA.id);
   const kid = a.body.child.id;
   assert.equal(a.body.child.dateOfBirth, '2018-05-10');
-  const changedChild = await patch(A, '/api/admin/children/' + kid, { preferredName: 'Nori' });
+  assert.equal(a.body.child.diagnosis, 'Autism Spectrum Disorder');
+  assert.equal(a.body.child.supportLevel, 'level_2');
+  assert.equal(a.body.child.medicalAlerts, 'Peanut allergy');
+  assert.equal(a.body.child.guardianName, 'Maha Test');
+  assert.equal(a.body.child.school, 'Al-Rowad School');
+  const changedChild = await patch(A, '/api/admin/children/' + kid, { preferredName: 'Nori', classroom: 'Grade 1' });
   assert.equal(changedChild.body.child.preferredName, 'Nori');
+  assert.equal(changedChild.body.child.classroom, 'Grade 1');
   assert.equal(changedChild.body.child.enrolmentDate, '2025-04-01');
   assert.equal((await patch(A, '/api/admin/children/' + kid, { enrolmentDate: '2010-01-01' })).status, 400);
   assert.equal((await post(A, '/api/admin/users', { name: 'Slp One', email: 'slp@x.com', password: 'short', role: 'speech' })).status, 400);
@@ -477,6 +488,15 @@ test('centre-wide visibility follows the centre; transfer removes the old centre
   const sup = await post(A, '/api/admin/users', { name: 'Senior One', email: 'senior@x.com', password: 'password123', role: 'supervisor', centerId: cA.id, scope: 'center' });
   assert.equal(sup.status, 201);
   assert.deepEqual(sup.body.user.childIds, [noor.id], 'sees every child of the centre');
+  const supLogin = await call('POST', '/api/auth/login', { email: 'senior@x.com', password: 'password123' });
+  const supMe = await call('GET', '/api/me', null, supLogin.body.token);
+  assert.equal(supMe.body.children[0].diagnosis, 'Autism Spectrum Disorder', 'supervisor receives child intake details');
+  const supEdit = await patch(supLogin.body.token, '/api/supervisor/children/' + noor.id, { intakeNotes: 'Updated after intake review', supportLevel: 'level_1' });
+  assert.equal(supEdit.status, 200);
+  assert.equal(supEdit.body.child.intakeNotes, 'Updated after intake review');
+  assert.equal(supEdit.body.child.supportLevel, 'level_1');
+  const slpLogin = await call('POST', '/api/auth/login', { email: 'slp@x.com', password: 'password123' });
+  assert.equal((await patch(slpLogin.body.token, '/api/supervisor/children/' + noor.id, { intakeNotes: 'Nope' })).status, 403, 'therapist cannot edit case profile');
   assert.equal((await post(A, '/api/admin/users', { name: 'Bad', email: 'bad@x.com', password: 'password123', role: 'supervisor', scope: 'center' })).status, 400, 'centre-wide needs a centre');
   const second = await post(A, '/api/admin/children', { name: 'Second Kid', centerId: cA.id });
   const after = (await call('GET', '/api/admin/users', null, A)).body.users.find((x) => x.email === 'senior@x.com');

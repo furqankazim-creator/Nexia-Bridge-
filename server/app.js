@@ -8,7 +8,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { User, Child, Center, RecordDoc, AuditLog, MedicalFile, nextSeq, FIRST_OWNER_ID, ROLES } from './models.js';
-import { registerAdminRoutes } from './admin.js';
+import { registerAdminRoutes, childProfileFields, childDetailsSchema, childDateError } from './admin.js';
 import { createCodes } from './codes.js';
 import { getSettings, seatsUsed, publicOrg } from './settings.js';
 import { POLICY, isStaff, isAdmin, isClinical, canRead, canSeeRecord, shapeData, accessMatrix, hasChild, normalizeSharing, MEDICAL_CATEGORIES, THREAD_OWNER, THREAD_IDS } from './policy.js';
@@ -137,11 +137,11 @@ export function createApp({
   const temporaryPasswordStep = (user) => ({
     step: 'password', role: user.role, centerId: user.centerId ?? null, challenge: challenge(user, 'password'),
   });
-  const sendStaffSetup = codes && staffSetupUrl ? (user) => codes.send(user, 'reset', (code) => {
+  const sendStaffSetup = codes && staffSetupUrl ? (user, invite) => codes.send(user, 'reset', (code) => {
     const url = new URL(staffSetupUrl);
     url.hash = new URLSearchParams({ setupEmail: user.email, setupCode: code }).toString();
     return url.toString();
-  }) : null;
+  }, invite) : null;
   const sign = (u) => jwt.sign({ sub: String(u._id), v: u.tokenVersion ?? 0 }, jwtSecret, { expiresIn: '30d' });
   // Per account, on top of the per-address limit: guessing one password from many addresses is stopped too.
   const accountLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: Math.min(authLimit, 10), skipSuccessfulRequests: true, standardHeaders: false, legacyHeaders: false, keyGenerator: (req) => String(req.body?.email || '').trim().toLowerCase().slice(0, 160), message: { error: 'Too many wrong attempts for this account. Try again in 15 minutes.' } });
@@ -374,17 +374,66 @@ export function createApp({
   }));
 
   app.get('/api/me', requireAuth, wrap(async (req, res) => {
+    if (req.user.role === 'supervisor') {
+      let autoKids = null;
+      if (req.user.centerId) autoKids = await Child.find({ centerId: req.user.centerId, archived: { $ne: true } }, '_id');
+      else if (req.user.scope === 'all') autoKids = await Child.find({ archived: { $ne: true } }, '_id');
+      if (autoKids) {
+        const autoIds = autoKids.map((c) => c._id);
+        if (autoIds.length !== req.user.childIds.length || autoIds.some((id) => !req.user.childIds.includes(id))) {
+          req.user.childIds = autoIds;
+          await req.user.save();
+        }
+      }
+    }
     let children = await Child.find({ _id: { $in: req.user.childIds } });
     if (isStaff(req.user)) children = children.filter((c) => !c.archived); // closed cases leave the clinical team's lists
-    const staffOn = await User.find({ childIds: { $in: children.map((c) => c._id) }, role: { $nin: ['parent', 'admin'] }, disabled: { $ne: true }, pending: { $ne: true } });
+    const childIds = children.map((c) => c._id);
+    const staffOn = await User.find({ childIds: { $in: childIds }, role: { $nin: ['parent', 'admin'] }, disabled: { $ne: true }, pending: { $ne: true } });
     const teamOf = (id) => staffOn.filter((u) => u.childIds.includes(id)).map((u) => ({ id: String(u._id), name: u.name, role: u.role, title: u.title || '' }));
     const center = req.user.centerId ? await Center.findById(req.user.centerId) : null;
+    let staff;
+    if (req.user.role === 'supervisor') {
+      const staffFilter = req.user.centerId
+        ? { $or: [{ centerId: req.user.centerId }, { childIds: { $in: childIds } }] }
+        : req.user.scope === 'all'
+        ? {}
+        : { childIds: { $in: childIds } };
+      const docs = await User.find({ ...staffFilter, role: { $nin: ['parent', 'admin', 'supervisor'] }, disabled: { $ne: true }, pending: { $ne: true } });
+      const childSet = new Set(childIds);
+      staff = docs.map((u) => ({ id: String(u._id), name: u.name, role: u.role, title: u.title || '', childIds: u.childIds.filter((id) => childSet.has(id)) }));
+    }
     res.json({
       user: { ...publicUser(req.user), centerName: center?.name ?? null },
       org: publicOrg(await getSettings()),
-      // Invite codes are for staff to hand to families; parents never see them.
-      children: children.map((c) => ({ id: c._id, name: c.name, team: teamOf(c._id), ...(isStaff(req.user) ? { inviteCode: c.inviteCode } : {}) })),
+      ...(staff ? { staff } : {}),
+      // Invite codes are for staff to hand to families; parents never see them. Supervisors also receive full case intake details.
+      children: children.map((c) => ({
+        id: c._id, name: c.name, team: teamOf(c._id),
+        ...(isStaff(req.user) ? { inviteCode: c.inviteCode } : {}),
+        ...(req.user.role === 'supervisor' ? childProfileFields(c) : {}),
+      })),
     });
+  }));
+
+  app.patch('/api/supervisor/children/:id', requireAuth, wrap(async (req, res) => {
+    if (req.user.role !== 'supervisor' && !isAdmin(req.user)) return res.status(403).json({ error: 'Supervisors only.' });
+    const c = await Child.findById(req.params.id);
+    if (!c || c.archived) return res.status(404).json({ error: 'Child not found.' });
+    if (!hasChild(req.user, c._id)) return res.status(403).json({ error: 'That child is outside your scope.' });
+    const profile = childDetailsSchema.safeParse(req.body ?? {});
+    if (!profile.success) return res.status(400).json({ error: 'Check the preferred name and dates.' });
+    const dateError = childDateError(profile.data.dateOfBirth ?? c.dateOfBirth, profile.data.enrolmentDate ?? c.enrolmentDate);
+    if (dateError) return res.status(400).json({ error: dateError });
+    const { name } = req.body || {};
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter the child’s name.' });
+      c.name = name.trim().slice(0, 80);
+    }
+    c.set(profile.data);
+    await c.save();
+    await audit(req.user, 'admin.update_child', { childId: c._id });
+    res.json({ child: { id: c._id, name: c.name, ...childProfileFields(c) } });
   }));
 
   // Change your own password. Other devices are signed out; this one receives a new session.

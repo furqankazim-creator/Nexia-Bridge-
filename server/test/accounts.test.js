@@ -206,6 +206,11 @@ test('staff can use a one-time emailed setup link to choose their password', asy
   assert.equal(created.status, 201);
   const mail = await call('POST', `/api/admin/users/${created.body.user.id}/setup-email`, null, adminToken);
   assert.equal(mail.status, 200);
+  const welcome = outbox.find((m) => m.to === email);
+  assert.match(welcome.subject, /Welcome to Nexia Bridge/);
+  assert.match(welcome.text, /speech therapist/);
+  assert.match(welcome.text, /مرحباً Email Setup/);
+  assert.match(welcome.text, /72 hours/);
   const url = new URL(outbox.find((m) => m.to === email).text.match(/https:\/\/[^\s]+/)[0]);
   assert.equal(url.origin, 'https://app.example.test');
   const params = new URLSearchParams(url.hash.slice(1));

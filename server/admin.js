@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import { User, Child, Center, Invoice, AuditLog, Counter, FIRST_OWNER_ID, ROLES, CENTER_TYPES, INVOICE_STATUSES } from './models.js';
+import { User, Child, Center, Invoice, AuditLog, Counter, FIRST_OWNER_ID, ROLES, CENTER_TYPES, INVOICE_STATUSES, CHILD_GENDERS, CHILD_SUPPORT_LEVELS } from './models.js';
 import { accessMatrix } from './policy.js';
 import { getSettings, saveSettings, seatsUsed, settingsPatch } from './settings.js';
 
@@ -10,10 +10,41 @@ export const userRow = (u) => ({
   centerId: u.centerId ?? null, scope: u.scope ?? 'assigned', title: u.title ?? '', phone: u.phone ?? '', createdAt: u.createdAt,
   specialty: u.specialty, registrationNumber: u.registrationNumber, registrationAuthority: u.registrationAuthority,
 });
+export const childProfileFields = (c) => ({
+  preferredName: c.preferredName, dateOfBirth: c.dateOfBirth, enrolmentDate: c.enrolmentDate,
+  gender: c.gender, nationalId: c.nationalId, primaryLanguage: c.primaryLanguage,
+  diagnosis: c.diagnosis, supportLevel: c.supportLevel, medicalAlerts: c.medicalAlerts, intakeNotes: c.intakeNotes,
+  guardianName: c.guardianName, guardianRelation: c.guardianRelation, guardianPhone: c.guardianPhone, emergencyContact: c.emergencyContact,
+  school: c.school, classroom: c.classroom,
+});
 const childRow = (c) => ({
   id: c._id, name: c.name, inviteCode: c.inviteCode, centerId: c.centerId ?? null, archived: !!c.archived,
-  preferredName: c.preferredName, dateOfBirth: c.dateOfBirth, enrolmentDate: c.enrolmentDate,
+  ...childProfileFields(c),
 });
+const optionalDate = z.iso.date().or(z.literal('')).optional();
+export const childDetailsSchema = z.object({
+  preferredName: z.string().trim().max(80).optional(),
+  dateOfBirth: optionalDate,
+  enrolmentDate: optionalDate,
+  gender: z.enum(CHILD_GENDERS).optional(),
+  nationalId: z.string().trim().max(40).optional(),
+  primaryLanguage: z.string().trim().max(60).optional(),
+  diagnosis: z.string().trim().max(160).optional(),
+  supportLevel: z.enum(CHILD_SUPPORT_LEVELS).optional(),
+  medicalAlerts: z.string().trim().max(240).optional(),
+  intakeNotes: z.string().trim().max(1000).optional(),
+  guardianName: z.string().trim().max(80).optional(),
+  guardianRelation: z.string().trim().max(40).optional(),
+  guardianPhone: z.string().trim().max(40).optional(),
+  emergencyContact: z.string().trim().max(120).optional(),
+  school: z.string().trim().max(120).optional(),
+  classroom: z.string().trim().max(80).optional(),
+});
+export const childDateError = (dateOfBirth, enrolmentDate) => {
+  if (dateOfBirth && dateOfBirth > new Date().toISOString().slice(0, 10)) return 'Date of birth cannot be in the future.';
+  if (dateOfBirth && enrolmentDate && enrolmentDate < dateOfBirth) return 'Enrolment date cannot be before the date of birth.';
+  return '';
+};
 const centerRow = (c) => ({
   id: c._id, name: c.name, type: c.type, archived: !!c.archived,
   city: c.city, address: c.address,
@@ -34,12 +65,12 @@ const OID = /^[a-f0-9]{24}$/i;
  */
 export async function syncScopedAccess() {
   const kids = await Child.find();
-  const users = await User.find({ $or: [{ role: 'admin' }, { scope: { $in: ['center', 'all'] } }] });
+  const users = await User.find({ $or: [{ role: 'admin' }, { role: 'supervisor', centerId: { $ne: null } }, { scope: { $in: ['center', 'all'] } }] });
   for (const u of users) {
     let ids;
     if (u.role === 'admin') ids = kids.filter((k) => !u.centerId || k.centerId === u.centerId).map((k) => k._id);
     else if (u.scope === 'all' && u.role === 'supervisor' && !u.centerId) ids = kids.filter((k) => !k.archived).map((k) => k._id);
-    else if (u.scope === 'center' && u.centerId) ids = kids.filter((k) => k.centerId === u.centerId && !k.archived).map((k) => k._id);
+    else if ((u.scope === 'center' || u.role === 'supervisor') && u.centerId) ids = kids.filter((k) => k.centerId === u.centerId && !k.archived).map((k) => k._id);
     else continue;
     if (ids.length !== u.childIds.length || ids.some((x) => !u.childIds.includes(x))) {
       u.childIds = ids;
@@ -174,7 +205,8 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
     if (!(await checkLinks(req, res, { role: d.role, centerId, childIds }))) return;
     if (await User.exists({ email: d.email })) return bad(res, 'An account with this email already exists.', 409);
     if (d.role !== 'parent' && d.role !== 'admin' && (await seatsUsed()) >= (await getSettings()).plan.seats) return bad(res, 'All licence seats are in use. Add seats under Billing first.', 409);
-    const scope = d.role === 'parent' || d.role === 'admin' ? 'assigned' : d.scope ?? 'assigned';
+    const defaultScope = d.role === 'supervisor' && centerId && !(d.childIds && d.childIds.length) ? 'center' : 'assigned';
+    const scope = d.role === 'parent' || d.role === 'admin' ? 'assigned' : d.scope ?? defaultScope;
     if (scope === 'center' && !centerId) return bad(res, 'Centre-wide visibility needs a centre.');
     if (scope === 'all' && !mayHaveAll(req, d.role, centerId)) return bad(res, ALL_RULE);
     const u = await User.create({ name: d.name, email: d.email, role: d.role, title: d.title ?? '', phone: d.phone ?? '', centerId, scope, childIds, specialty: d.specialty, registrationNumber: d.registrationNumber, registrationAuthority: d.registrationAuthority, mustChangePassword: !!d.requirePasswordChange, passwordHash: await bcrypt.hash(d.password, 12) });
@@ -191,7 +223,9 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
       return bad(res, 'Only active staff awaiting their first password can receive a setup link.');
     }
     try {
-      if (!(await sendStaffSetup(user))) return bad(res, 'A setup link was recently sent. Try again in a minute.', 429);
+      const kids = await Child.find({ _id: { $in: user.childIds ?? [] } }, 'name').lean();
+      const centre = user.centerId ? (await Center.findById(user.centerId, 'name').lean())?.name ?? '' : '';
+      if (!(await sendStaffSetup(user, { centre, children: kids.map((k) => k.name), by: req.user.name }))) return bad(res, 'A setup link was recently sent. Try again in a minute.', 429);
     } catch {
       return bad(res, 'Could not deliver the setup email. Try again or share the temporary password privately.', 502);
     }
@@ -308,17 +342,7 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
   }));
 
   /* ----- children / cases ----- */
-  const optionalDate = z.iso.date().or(z.literal('')).optional();
-  const childDetails = z.object({
-    preferredName: z.string().trim().max(80).optional(),
-    dateOfBirth: optionalDate,
-    enrolmentDate: optionalDate,
-  });
-  const childDateError = (dateOfBirth, enrolmentDate) => {
-    if (dateOfBirth && dateOfBirth > new Date().toISOString().slice(0, 10)) return 'Date of birth cannot be in the future.';
-    if (dateOfBirth && enrolmentDate && enrolmentDate < dateOfBirth) return 'Enrolment date cannot be before the date of birth.';
-    return '';
-  };
+  const childDetails = childDetailsSchema;
 
   app.get('/api/admin/children', ...guard, wrap(async (req, res) => {
     res.json({ children: (await Child.find()).filter((c) => childInScope(req, c)).map(childRow) });
@@ -393,7 +417,8 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
     }
     const want = new Set(ids);
     for (const u of await User.find({ role: { $nin: ['parent', 'admin'] } })) {
-      if (u.scope === 'all' || (u.scope === 'center' && u.centerId && u.centerId === c.centerId)) continue; // follows automatically
+      if (u.scope === 'all' || ((u.scope === 'center' || u.role === 'supervisor') && u.centerId && u.centerId === c.centerId)) continue; // follows automatically
+      if (u.role === 'supervisor' && !want.has(String(u._id))) continue; // therapist picker never unassigns supervisors
       if (!(await userInScope(req, u))) continue;
       const has = u.childIds.includes(c._id);
       if (want.has(String(u._id)) && !has) { u.childIds.push(c._id); await u.save(); }

@@ -43,12 +43,28 @@ const userSchema = new Schema(
   { timestamps: true }
 );
 
+export const CHILD_GENDERS = ['', 'male', 'female', 'other'];
+export const CHILD_SUPPORT_LEVELS = ['', 'level_1', 'level_2', 'level_3'];
+
 const childSchema = new Schema({
   _id: { type: String }, // e.g. "child-lama": matches the id used by the app
   name: { type: String, required: true },
   preferredName: { type: String, trim: true, maxlength: 80 },
   dateOfBirth: { type: String },
   enrolmentDate: { type: String },
+  gender: { type: String, enum: CHILD_GENDERS },
+  nationalId: { type: String, trim: true, maxlength: 40 },
+  primaryLanguage: { type: String, trim: true, maxlength: 60 },
+  diagnosis: { type: String, trim: true, maxlength: 160 },
+  supportLevel: { type: String, enum: CHILD_SUPPORT_LEVELS },
+  medicalAlerts: { type: String, trim: true, maxlength: 240 },
+  intakeNotes: { type: String, trim: true, maxlength: 1000 },
+  guardianName: { type: String, trim: true, maxlength: 80 },
+  guardianRelation: { type: String, trim: true, maxlength: 40 },
+  guardianPhone: { type: String, trim: true, maxlength: 40 },
+  emergencyContact: { type: String, trim: true, maxlength: 120 },
+  school: { type: String, trim: true, maxlength: 120 },
+  classroom: { type: String, trim: true, maxlength: 80 },
   inviteCode: { type: String, required: true, unique: true }, // parents enter this to join their child
   centerId: { type: String, default: null },
   archived: { type: Boolean, default: false }, // closed case: read-only, hidden from the clinical team

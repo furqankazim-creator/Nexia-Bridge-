@@ -157,3 +157,10 @@ What a parent receives (sync and data export):
 
 Limits that the administrator sets in Settings (`integrityMin`, `ioaMin`, `observationDays`, `stalledDays`) are part of the
 organisation settings and are sent to every signed-in person with `GET /api/me`.
+
+## Welcome email for new staff
+
+When an administrator creates a staff account with "email a setup link" ticked (the default once `SMTP_URL` and `STAFF_SETUP_URL` are set), the person gets a bilingual (English and Arabic) welcome email: who added them, their role, centre and children, and a one-time link valid for 72 hours to choose their own password. The password itself is never emailed.
+
+Gmail as the sender: turn on 2-step verification for the Google account, create an App password, then in `.env` set
+`SMTP_URL=smtps://YOUR_ADDRESS%40gmail.com:APP_PASSWORD@smtp.gmail.com:465`, `MAIL_FROM="Nexia Bridge <YOUR_ADDRESS@gmail.com>"` and `STAFF_SETUP_URL=<the web app address>`. Restart the server.
