@@ -23,9 +23,11 @@ import { PromptAuditModal } from './components/common/PromptAuditModal';
 import { NotificationsModal } from './components/common/NotificationsModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { Sparkles } from 'lucide-react';
+import { tr } from './i18n/tr';
 
 const MainContent: React.FC = () => {
-  const { role, childScheduleMode, notification } = useApp();
+  const { role, childScheduleMode, notification, childrenList } = useApp();
+  const needsChild = ['behavior', 'speech', 'ot', 'remedial', 'teacher'].includes(role ?? '') && childrenList.length === 0;
   const [showAuditModal, setShowAuditModal] = useState(false);
 
   return (
@@ -52,6 +54,12 @@ const MainContent: React.FC = () => {
             <div className="flex-1 min-h-0 flex flex-col md:flex-row relative">
               <BottomTabBar />
               <main className="app-scroll flex-1">
+                {needsChild && (
+                  <div role="status" data-testid="no-child-notice" className="m-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-400/40 dark:bg-amber-400/10 dark:text-amber-100">
+                    <b className="block">{tr('No child is linked to you yet.')}</b>
+                    {tr('Only your administrator can add a child and link you to them. Ask them to open the child under Portals and press Reassign therapists.')}
+                  </div>
+                )}
                   {role === 'parent' && <ParentPortal />}
                 {role === 'behavior' && <BehaviorPortal />}
                 {role === 'speech' && <SpeechPortal />}

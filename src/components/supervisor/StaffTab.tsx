@@ -21,17 +21,29 @@ export const StaffTab: React.FC = () => {
   const [form, setForm] = useState<{ therapist?: string } | null>(null);
   const [log, setLog] = useState<string>('');
 
-  // One roster for everyone: the staff on the children's teams, plus anyone who has saved a session.
+  // One roster for everyone: all active staff in the supervisor's centre/organisation, plus anyone on a child's team or session.
   const { roster, assigned } = useMemo(() => {
     const roster: { name: string; role: string; id?: string }[] = [];
     const assigned: Record<string, string[]> = {};
+    const addMember = (m: { name: string; role: string; id?: string }, childId?: string) => {
+      if (m.role === 'parent' || m.role === 'supervisor' || m.role === 'admin') return; // the people being supervised
+      if (!roster.some((r) => (m.id && r.id ? r.id === m.id : r.name === m.name))) {
+        roster.push({ name: m.name, role: m.role, id: m.id });
+      }
+      if (childId) {
+        const list = (assigned[m.name] ??= []);
+        if (!list.includes(childId)) list.push(childId);
+      }
+    };
+    for (const s of app.supervisedStaff) {
+      addMember(s);
+      for (const cid of s.childIds) addMember(s, cid);
+    }
     for (const c of childrenList) for (const m of c.assignedTeam) {
-      if (m.role === 'parent' || m.role === 'supervisor') continue; // the people being supervised
-      if (!roster.some((r) => (m.id ? r.id === m.id : r.name === m.name))) roster.push({ name: m.name, role: m.role, id: m.id });
-      (assigned[m.name] ??= []).push(c.id);
+      addMember(m, c.id);
     }
     return { roster, assigned };
-  }, [childrenList]);
+  }, [childrenList, app.supervisedStaff]);
 
   const cards = useMemo(() => therapistCards({ roster, assigned, sessions: savedSessions, observations: fidelityObservations }), [roster, assigned, savedSessions, fidelityObservations]);
   const alerts = useMemo(() => supervisionAlerts(cards, fidelityObservations, thresholds), [cards, fidelityObservations, thresholds]);

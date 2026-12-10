@@ -1,7 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, ApiError, AuthUser, PublicOrg, getApiUrl, getToken, serverConfigured, setApiUrl, setToken } from '../api/client';
+import { api, ApiError, AuthUser, ChildProfile, PublicOrg, getApiUrl, getToken, serverConfigured, setApiUrl, setToken } from '../api/client';
 
 type Gate = 'checking' | 'login' | 'demo' | 'server';
+
+export interface SupervisedStaffMember {
+  id: string;
+  name: string;
+  role: AuthUser['role'];
+  title: string;
+  childIds: string[];
+}
 
 interface AuthContextType {
   gate: Gate;
@@ -12,7 +20,9 @@ interface AuthContextType {
   apiUrl: string;
   /** Staff only: invite codes to give each family. */
   org: PublicOrg | null;
-  children_: { id: string; name: string; inviteCode?: string; team?: { id: string; name: string; role: AuthUser['role']; title: string }[] }[];
+  children_: (ChildProfile & { id: string; name: string; inviteCode?: string; team?: { id: string; name: string; role: AuthUser['role']; title: string }[] })[];
+  staff_: SupervisedStaffMember[];
+  refreshMe: () => Promise<void>;
   /** `expect` is the set of roles the person chose on the welcome page; a different account is turned away. */
   login: (email: string, password: string, apiUrl: string, expect?: AuthUser['role'][], adminKind?: AdminKind) => Promise<AuthNext>;
   register: (v: { name: string; email: string; password: string; role: AuthUser['role']; code: string }, apiUrl: string) => Promise<AuthNext>;
@@ -55,15 +65,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setTok] = useState<string | null>(null);
   const [org, setOrg] = useState<PublicOrg | null>(null);
   const [kids, setKids] = useState<AuthContextType['children_']>([]);
+  const [staff, setStaff] = useState<SupervisedStaffMember[]>([]);
 
   const loadMe = useCallback(async (t: string) => {
-    const me = await api<{ user: AuthUser; org?: PublicOrg; children: AuthContextType['children_'] }>('/api/me', { token: t });
+    const me = await api<{ user: AuthUser; org?: PublicOrg; children: AuthContextType['children_']; staff?: SupervisedStaffMember[] }>('/api/me', { token: t });
     setUser(me.user);
     setOrg(me.org ?? null);
     setKids(me.children);
+    setStaff(me.staff ?? []);
     setTok(t);
     setGate('server');
   }, []);
+
+  const refreshMe = useCallback(async () => {
+    if (gate !== 'server' || !token) return;
+    try {
+      await loadMe(token);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setToken(null);
+        setUser(null);
+        setTok(null);
+        setKids([]);
+        setStaff([]);
+        setGate('login');
+      }
+    }
+  }, [gate, token, loadMe]);
 
   // Resume a previous sign-in.
   useEffect(() => {
@@ -96,6 +124,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     apiUrl: getApiUrl(),
     org,
     children_: kids,
+    staff_: staff,
+    refreshMe,
     login: async (email, password, url, expect, adminKind) => {
       setApiUrl(url);
       const r = await api<AuthResponse>('/api/auth/login', { method: 'POST', body: { email, password } });
@@ -125,6 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setTok(null);
       setKids([]);
+      setStaff([]);
       setGate(serverConfigured() ? 'login' : 'demo');
     },
     useDemo: () => setGate('demo'),

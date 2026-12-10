@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { tr } from '../../i18n/tr';
 import { ArrowUpRight, Copy, Plus, Users } from 'lucide-react';
-import { type AdminChild, type ChildProfile } from '../../api/client';
+import { type AdminChild, type AdminUser } from '../../api/client';
 import { CASE_FILTER_LABELS, isTherapist, matchesCaseFilter, type CaseFilter } from './workQueue';
 import type { AdminData } from './useAdminData';
+import { ChildProfileForm, ChildProfileSummary, SupportLevelPill } from './ChildDetailForm';
 import { BTN, BTN_GHOST, BTN_DANGER, CARD, Chip, Empty, Field, INPUT, Pill, roleName, Sheet, SheetFooter, eventTitle, friendlyTime } from './adminUi';
 
 interface Props { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; filter: CaseFilter; onFilterChange: (filter: CaseFilter) => void; adding: boolean; onAddingChange: (adding: boolean) => void; onAddParent: (childId: string) => void }
@@ -17,7 +18,7 @@ export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, f
   const [open, setOpen] = useState<AdminChild | null>(null);
   const hasCentres = centers.some((c) => !c.archived);
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name ?? 'No centre';
-  const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.childIds.includes(k.id));
+  const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && u.childIds.includes(k.id));
   const parentsOf = (k: AdminChild) => users.filter((u) => u.role === 'parent' && u.childIds.includes(k.id));
   const list = kids.filter((k) => k.archived === showArchived && (showArchived || matchesCaseFilter(k, users, filter)));
 
@@ -43,8 +44,18 @@ export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, f
             <Users className="size-9 rounded-xl bg-indigo-50 p-2 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-200" aria-hidden="true" />
             <ArrowUpRight className="size-4 text-indigo-600 dark:text-indigo-200" aria-hidden="true" />
           </span>
-          <span><button type="button" className="block text-start break-words font-heading text-base font-semibold tracking-tight hover:text-indigo-700 dark:hover:text-indigo-300" onClick={() => { setOpenTeam(false); setOpen(k); }}>{k.name}</button>{k.preferredName && <span className="text-sm text-[#6B6785] dark:text-indigo-200">{tr("Preferred name: ")}{k.preferredName}</span>}</span>
-          {(hasCentres || k.centerId) && <Pill tone={k.centerId ? 'indigo' : 'grey'}>{centerName(k.centerId)}</Pill>}
+          <span>
+            <button type="button" className="block text-start break-words font-heading text-base font-semibold tracking-tight hover:text-indigo-700 dark:hover:text-indigo-300" onClick={() => { setOpenTeam(false); setOpen(k); }}>{k.name}</button>
+            {k.preferredName && <span className="block text-sm text-[#6B6785] dark:text-indigo-200">{tr("Preferred name: ")}{k.preferredName}</span>}
+            {k.diagnosis && <span className="mt-0.5 block text-xs text-[#6B6785] dark:text-indigo-200" dir="auto">{k.diagnosis}</span>}
+          </span>
+          {(hasCentres || k.centerId || k.supportLevel || k.medicalAlerts) && (
+            <div className="flex flex-wrap gap-1.5">
+              {(hasCentres || k.centerId) && <Pill tone={k.centerId ? 'indigo' : 'grey'}>{centerName(k.centerId)}</Pill>}
+              <SupportLevelPill level={k.supportLevel} />
+              {k.medicalAlerts && <Pill tone="amber">{tr("Medical alert")}</Pill>}
+            </div>
+          )}
           <span className="w-full space-y-1 border-t border-[#E8E2D9] pt-3 text-sm text-[#6B6785] dark:border-[#38325E] dark:text-indigo-200">
             <span className="block" data-testid="team-line">{teamOf(k).map((u) => u.name).join(' · ') || tr('No therapist assigned')}</span>
             <span className="block text-xs">{parentsOf(k).length} {parentsOf(k).length === 1 ? tr('parent') : tr('parents')}{tr(" linked")}</span>
@@ -63,60 +74,60 @@ export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, f
   );
 };
 
-type ChildFormValues = Required<ChildProfile> & { name: string };
-
-function ChildProfileForm({ child, busy, centreField, onSave, onCancel }: {
-  child?: AdminChild; busy: boolean; centreField?: React.ReactNode;
-  onSave: (values: ChildFormValues) => Promise<void>; onCancel: () => void;
-}) {
-  const [name, setName] = useState(child?.name ?? '');
-  const [preferredName, setPreferredName] = useState(child?.preferredName ?? '');
-  const [dateOfBirth, setDateOfBirth] = useState(child?.dateOfBirth ?? '');
-  const [enrolmentDate, setEnrolmentDate] = useState(child?.enrolmentDate ?? '');
-  const [tried, setTried] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
-  const error = name.trim().length < 2 ? 'Enter the child’s full name.'
-    : dateOfBirth > today ? 'Date of birth cannot be in the future.'
-    : dateOfBirth && enrolmentDate && enrolmentDate < dateOfBirth ? 'Enrolment date cannot be before the date of birth.' : '';
-
-  return (
-    <form noValidate className="space-y-5" onSubmit={async (event) => {
-      event.preventDefault();
-      setTried(true);
-      if (!error) await onSave({ name: name.trim(), preferredName: preferredName.trim(), dateOfBirth, enrolmentDate });
-    }}>
-      <fieldset className="space-y-3">
-        <legend className="mb-2 font-heading text-sm font-semibold">{tr("Child details")}</legend>
-        <Field label={tr("Full name")} hint={tr("Used to identify the child’s case.")}><input aria-label={tr("Child name")} value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required className={INPUT} dir="auto" /></Field>
-        <Field label={tr("Preferred name (optional)")} hint={tr("The name the child prefers to be called.")}><input aria-label={tr("Preferred name")} value={preferredName} onChange={(event) => setPreferredName(event.target.value)} maxLength={80} className={INPUT} dir="auto" /></Field>
-      </fieldset>
-      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <legend className="mb-2 font-heading text-sm font-semibold">{tr("Case dates")}</legend>
-        <Field label={tr("Date of birth (optional)")}><input aria-label={tr("Date of birth")} type="date" max={today} value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} className={INPUT} /></Field>
-        <Field label={tr("Enrolment date (optional)")} hint={tr("When the child starts attending.")}><input aria-label={tr("Enrolment date")} type="date" min={dateOfBirth || undefined} value={enrolmentDate} onChange={(event) => setEnrolmentDate(event.target.value)} className={INPUT} /></Field>
-      </fieldset>
-      {centreField}
-      <SheetFooter error={tried ? error : ''}>
-        <button type="button" onClick={onCancel} className={BTN_GHOST}>{child ? tr('Back') : tr('Cancel')}</button>
-        <button type="submit" disabled={busy} className={BTN}>{child ? tr('Save details') : tr('Add child')}</button>
-      </SheetFooter>
-    </form>
-  );
-}
-
 const AddForm: React.FC<{ ctx: Ctx; onClose: () => void }> = ({ ctx, onClose }) => {
   const { data, orgWide, myCenterId } = ctx;
-  const { centers, run, busy } = data;
+  const { users, centers, run, busy } = data;
   const [centerId, setCenterId] = useState(myCenterId ?? '');
+  const [pickedTeam, setPickedTeam] = useState<string[]>([]);
   const close = onClose;
+
+  const eligible = users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && !u.disabled && !u.pending && (!u.centerId || !centerId || u.centerId === centerId));
+  const auto = (u: AdminUser) => u.scope === 'all' || (u.scope === 'center' && !!u.centerId && u.centerId === (centerId || null));
 
   return (
     <Sheet title={tr("Add a child")} onClose={close}>
       <ChildProfileForm busy={busy} onCancel={close}
         onSave={async (values) => {
-          if (await run(() => data.api.createChild({ ...values, centerId: centerId || null }), tr(`${values.name} added.`))) close();
+          const ok = await run(async () => {
+            const created = await data.api.createChild({ ...values, centerId: centerId || null });
+            const manual = pickedTeam.filter((id) => {
+              const u = users.find((x) => x.id === id);
+              return !!u && !auto(u) && (!u.centerId || !centerId || u.centerId === centerId);
+            });
+            if (manual.length > 0) await data.api.setTeam(created.id, manual);
+          }, tr(`${values.name} added.`));
+          if (ok) close();
         }}
-        centreField={centers.some((c) => !c.archived) && <Field label={tr("Centre")} hint={tr("Choose the location responsible for this case.")}><select aria-label={tr("Centre")} disabled={!orgWide} value={centerId} onChange={(event) => setCenterId(event.target.value)} className={INPUT}><option value="">{tr("No centre")}</option>{centers.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+        centreField={centers.some((c) => !c.archived) && (
+          <Field label={tr("Centre")} hint={tr("Choose the location responsible for this case.")}>
+            <select aria-label={tr("Centre")} disabled={!orgWide} value={centerId} onChange={(event) => { setCenterId(event.target.value); setPickedTeam([]); }} className={INPUT}>
+              <option value="">{tr("No centre")}</option>
+              {centers.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+        )}
+        teamField={(
+          <div className="space-y-1.5">
+            <span className="block text-sm font-semibold">{tr("Assign therapists")}</span>
+            <span className="block text-xs text-[#6B6785] dark:text-indigo-200">{tr("Choose who works with this child right away. You can also change the team later.")}</span>
+            <div className="flex flex-wrap gap-2 pt-1" data-testid="add-child-team-chips">
+              {eligible.length === 0 ? (
+                <span className="text-xs text-[#6B6785]">{tr("No eligible staff.")}</span>
+              ) : (
+                eligible.map((u) => (
+                  <Chip
+                    key={u.id}
+                    on={auto(u) || pickedTeam.includes(u.id)}
+                    disabled={auto(u)}
+                    onClick={() => setPickedTeam(pickedTeam.includes(u.id) ? pickedTeam.filter((x) => x !== u.id) : [...pickedTeam, u.id])}
+                  >
+                    {u.name} ({roleName(u.role)}){auto(u) ? (u.scope === 'all' ? tr(' (all children)') : tr(' (whole centre)')) : ''}
+                  </Chip>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       />
     </Sheet>
   );
@@ -126,31 +137,27 @@ export const CaseSheet: React.FC<{ ctx: Ctx; k: AdminChild; startWithTeam?: bool
   const { data, orgWide, notify, onAddParent, setOpen } = ctx;
   const { users, centers, run, busy } = data;
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name ?? 'No centre';
-  const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.childIds.includes(k.id));
+  const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && u.childIds.includes(k.id));
+  const supervisorsOf = (k: AdminChild) => users.filter((u) => u.role === 'supervisor' && !u.disabled && !u.pending && (u.childIds.includes(k.id) || (!!u.centerId && u.centerId === k.centerId) || (!u.centerId && u.scope === 'all')));
   const parentsOf = (k: AdminChild) => users.filter((u) => u.role === 'parent' && u.childIds.includes(k.id));
   const showCentre = centers.some((c) => !c.archived) || !!k.centerId;
   const [mode, setMode] = useState<'main' | 'details' | 'team' | 'transfer'>(startWithTeam || editTeam ? 'team' : 'main');
-  const eligible = data.users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && !u.disabled && !u.pending && (!u.centerId || !k.centerId || u.centerId === k.centerId));
+  const eligible = data.users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && !u.disabled && !u.pending && (!u.centerId || !k.centerId || u.centerId === k.centerId));
   const [picked, setPicked] = useState(eligible.filter((u) => u.childIds.includes(k.id)).map((u) => u.id));
   const history = data.events.filter((event) => event.details?.childId === k.id && event.action.startsWith('admin.')).slice(0, 5);
   const [to, setTo] = useState(k.centerId ?? '');
   const transferRemovals = teamOf(k).filter((member) => member.centerId && member.centerId !== (to || null));
-  const listedStaff = startWithTeam ? eligible.filter((member) => isTherapist(member) || member.childIds.includes(k.id)) : eligible;
+  const listedStaff = startWithTeam ? eligible.filter((member) => isTherapist(member)) : eligible;
   const auto = (id: string) => { const u = data.users.find((x) => x.id === id); return !!u && (u.scope === 'all' || (u.scope === 'center' && !!u.centerId && u.centerId === k.centerId)); };
   return (
     <Sheet title={k.name} onClose={() => setOpen(null)}>
       {mode === 'main' && (
         <div className="space-y-3 text-sm">
           {(showCentre || k.archived) && <p className="text-xs text-[#6B6785]">{[showCentre ? centerName(k.centerId) : '', k.archived ? 'archived' : ''].filter(Boolean).join(' · ')}</p>}
-          {(k.preferredName || k.dateOfBirth || k.enrolmentDate) && (
-            <dl className="grid gap-2 rounded-xl border border-[#E8E2D9] p-3 dark:border-[#38325E] sm:grid-cols-3">
-              {([['Preferred name', k.preferredName], ['Date of birth', k.dateOfBirth], ['Enrolment date', k.enrolmentDate]] as const).filter(([, value]) => value).map(([label, value]) => (
-                <div key={label}><dt className="text-xs text-[#6B6785] dark:text-indigo-200">{tr(label)}</dt><dd className="mt-0.5 break-words font-semibold">{value}</dd></div>
-              ))}
-            </dl>
-          )}
+          <ChildProfileSummary child={k} />
           <div className="rounded-xl bg-[#FAF6F0] dark:bg-[#252044] p-3 space-y-1 text-xs">
-            <p><b>{tr("Care team:")}</b> {teamOf(k).map((u) => `${u.name} (${roleName(u.role)})`).join(' · ') || tr('No one assigned')}</p>
+            <p><b>{tr("Care team:")}</b> {teamOf(k).map((u) => `${u.name} (${roleName(u.role)})`).join(' · ') || tr('No therapist assigned')}</p>
+            {supervisorsOf(k).length > 0 && <p><b>{tr("Supervisors:")}</b> {supervisorsOf(k).map((u) => u.name).join(' · ')}</p>}
             <p><b>{tr("Parents:")}</b> {parentsOf(k).map((u) => u.name).join(' · ') || tr('None yet')}</p>
             {!k.archived && <button type="button" className={BTN_GHOST} onClick={() => onAddParent(k.id)}>{tr("Add parent login")}</button>}
             <p className="flex items-center gap-2"><b>{tr("Family code:")}</b> <span className="font-mono tracking-wider" data-testid="family-code">{k.inviteCode}</span><button type="button" aria-label={tr("Copy family code")} onClick={async () => { try { await navigator.clipboard.writeText(k.inviteCode); notify(tr('Code copied.')); } catch { notify(tr('Copy is not available here.')); } }}><Copy className="w-3.5 h-3.5 text-[#4F46E5]" /></button></p>
@@ -169,7 +176,7 @@ export const CaseSheet: React.FC<{ ctx: Ctx; k: AdminChild; startWithTeam?: bool
         </div>
       )}
       {mode === 'details' && (
-        <ChildProfileForm child={k} busy={busy} onCancel={() => setMode('main')} onSave={async (values) => {
+        <ChildProfileForm child={k} isEditing busy={busy} onCancel={() => setMode('main')} onSave={async (values) => {
           const ok = await run(async () => {
             const updated = await data.api.patchChild(k.id, values);
             setOpen(updated);

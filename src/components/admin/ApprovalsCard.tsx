@@ -37,8 +37,9 @@ export const ApprovalsCard: React.FC<{ data: AdminData }> = ({ data }) => {
 };
 
 function ApprovalForm({ staff, data, fixedCentre, onClose }: { staff: AdminUser; data: AdminData; fixedCentre: string | null; onClose: () => void }) {
-  const [centerId, setCentre] = useState(fixedCentre ?? staff.centerId ?? '');
-  const [scope, setScope] = useState<StaffScope>(staff.scope ?? 'assigned');
+  const initialCentre = fixedCentre ?? staff.centerId ?? '';
+  const [centerId, setCentre] = useState(initialCentre);
+  const [scope, setScope] = useState<StaffScope>(staff.role === 'supervisor' && !staff.childIds.length ? (initialCentre ? 'center' : !fixedCentre ? 'all' : 'assigned') : (staff.scope ?? 'assigned'));
   const [picked, setPicked] = useState(staff.childIds);
   const kids = data.kids.filter((child) => !child.archived && (!centerId || child.centerId === centerId));
   const choices = data.centers.filter((centre) => !centre.archived);
@@ -62,9 +63,11 @@ function ApprovalForm({ staff, data, fixedCentre, onClose }: { staff: AdminUser;
         {choices.length > 0 && (
           <Field label={tr("Centre")}>
             <select aria-label={tr("Approval centre")} value={centerId} disabled={!!fixedCentre} onChange={(event) => {
-              setCentre(event.target.value);
+              const next = event.target.value;
+              setCentre(next);
               setPicked([]);
-              if (!event.target.value || scope === 'all') setScope('assigned');
+              if (staff.role === 'supervisor') setScope(next ? 'center' : !fixedCentre ? 'all' : 'assigned');
+              else if (!next || scope === 'all') setScope('assigned');
             }} className={INPUT}>
               <option value="">{tr("No centre")}</option>
               {choices.map((centre) => <option key={centre.id} value={centre.id}>{centre.name}</option>)}

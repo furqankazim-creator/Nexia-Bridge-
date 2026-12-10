@@ -1,4 +1,4 @@
-import type { PublicOrg } from '../api/client';
+import { api, type ChildProfile, type PublicOrg } from '../api/client';
 import { arabicFor, setUiLanguage, tr } from '../i18n/tr';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import confetti from 'canvas-confetti';
@@ -38,7 +38,7 @@ import {
   StepLevel,
   SensoryLog
 } from '../types';
-import { demoOrg, demoRoster, DEMO_ADMIN_EVENT } from '../components/admin/demoAdmin';
+import { demoAdminApi, demoOrg, demoRoster, DEMO_ADMIN_EVENT } from '../components/admin/demoAdmin';
 import { useSupervision, type SupervisionApi } from './useSupervision';
 import { demoAbc, demoHomeTasks, demoSessions } from '../data/demoSupervision';
 import { canRoleSee, demoMedicalRecords } from '../data/medicalCategories';
@@ -59,6 +59,8 @@ interface AppContextType extends SupervisionApi {
   setSelectedChildId: (id: string) => void;
   activeChild: Child;
   childrenList: Child[];
+  supervisedStaff: { id?: string; name: string; role: RoleType; title?: string; childIds: string[] }[];
+  updateChildProfile: (childId: string, values: ChildProfile & { name: string }) => Promise<void>;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   language: 'en' | 'ar';
@@ -253,6 +255,43 @@ function loadSeeded<T extends { id: string }>(key: string, seeds: T[], flag: str
   return [...stored, ...seeds.filter((x) => !have.has(x.id))];
 }
 
+function ageFromDob(dob?: string, fallback = 0): number {
+  if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return fallback;
+  const [y, m, d] = dob.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+  return Math.max(0, age);
+}
+
+function applyProfileToChild(base: Child, p: ChildProfile & { name: string }): Child {
+  const caregivers = p.guardianName
+    ? [p.guardianRelation ? `${p.guardianName} (${p.guardianRelation})` : p.guardianName, ...base.caregivers.filter(c => !c.startsWith(p.guardianName!))]
+    : base.caregivers;
+  return {
+    ...base,
+    name: p.name,
+    preferredName: p.preferredName ?? base.preferredName,
+    dateOfBirth: p.dateOfBirth ?? base.dateOfBirth,
+    enrolmentDate: p.enrolmentDate ?? base.enrolmentDate,
+    gender: p.gender ?? base.gender,
+    nationalId: p.nationalId ?? base.nationalId,
+    primaryLanguage: p.primaryLanguage ?? base.primaryLanguage,
+    age: p.dateOfBirth ? ageFromDob(p.dateOfBirth, base.age) : base.age,
+    diagnosis: p.diagnosis !== undefined ? p.diagnosis : base.diagnosis,
+    supportLevel: p.supportLevel ?? base.supportLevel,
+    medicalAlerts: p.medicalAlerts ?? base.medicalAlerts,
+    intakeNotes: p.intakeNotes ?? base.intakeNotes,
+    guardianName: p.guardianName ?? base.guardianName,
+    guardianRelation: p.guardianRelation ?? base.guardianRelation,
+    guardianPhone: p.guardianPhone ?? base.guardianPhone,
+    emergencyContact: p.emergencyContact ?? base.emergencyContact,
+    caregivers,
+    school: p.school !== undefined ? p.school : base.school,
+    classroom: p.classroom !== undefined ? p.classroom : base.classroom,
+  };
+}
+
 /** Demo: the children and care teams come from the demo administrator's roster, so the portals and the Admin screens agree. */
 function childrenFromRoster(prev: Child[] = []): Child[] {
   const { kids, users } = demoRoster();
@@ -263,8 +302,16 @@ function childrenFromRoster(prev: Child[] = []): Child[] {
       const team = users
         .filter(u => u.role !== 'parent' && u.role !== 'admin' && !u.disabled && u.childIds.includes(k.id))
         .map(u => ({ role: u.role as RoleType, name: u.name, title: u.title ?? '' }));
-      return { ...base, name: k.name, assignedTeam: team };
+      return { ...applyProfileToChild(base, k), assignedTeam: team };
     });
+}
+
+function staffFromRoster() {
+  const { kids, users } = demoRoster();
+  const activeKidIds = new Set(kids.filter(k => !k.archived).map(k => k.id));
+  return users
+    .filter(u => !u.disabled && !u.pending && u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor')
+    .map(u => ({ id: u.id, name: u.name, role: u.role as RoleType, title: u.title ?? '', childIds: u.childIds.filter(id => activeKidIds.has(id)) }));
 }
 
 function saveJson(key: string, value: unknown) {
@@ -312,16 +359,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     serverUser
       // Only what the server knows. The sample profiles (age, diagnosis, school) belong to the practice version.
       ? auth.children_.map(k => ({
-          ...blankChild(k.id, k.name),
-          name: k.name,
+          ...applyProfileToChild(blankChild(k.id, k.name), k),
           // The real team: the staff an administrator linked to this child.
           assignedTeam: (k.team ?? []).map(m => ({ role: m.role as RoleType, name: m.name, title: m.title, id: m.id })),
         }))
       : childrenFromRoster()
   );
+  const [demoStaff, setDemoStaff] = useState(() => (serverUser ? [] : staffFromRoster()));
+  const supervisedStaff = useMemo(
+    () =>
+      isServerMode
+        ? auth.staff_.map(s => ({ id: s.id, name: s.name, role: s.role as RoleType, title: s.title, childIds: s.childIds }))
+        : demoStaff,
+    [isServerMode, auth.staff_, demoStaff]
+  );
+  useEffect(() => {
+    if (!isServerMode) return;
+    setChildrenList(prev =>
+      auth.children_.map(k => {
+        const existing = prev.find(c => c.id === k.id) ?? blankChild(k.id, k.name);
+        return {
+          ...applyProfileToChild(existing, k),
+          assignedTeam: (k.team ?? []).map(m => ({ role: m.role as RoleType, name: m.name, title: m.title, id: m.id })),
+        };
+      })
+    );
+    if (auth.children_.length > 0 && !auth.children_.some(c => c.id === selectedChildId)) {
+      setSelectedChildId(auth.children_[0].id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isServerMode, auth.children_]);
+  useEffect(() => {
+    if (!isServerMode) return;
+    const poll = () => {
+      if (typeof document === 'undefined' || !document.hidden) void auth.refreshMe();
+    };
+    const timer = window.setInterval(poll, 8000);
+    window.addEventListener('focus', poll);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', poll);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [isServerMode, auth.refreshMe]);
+  const updateChildProfile = async (childId: string, values: ChildProfile & { name: string }) => {
+    if (isServerMode) {
+      const res = await api<{ child: ChildProfile & { id: string; name: string } }>(`/api/supervisor/children/${childId}`, {
+        method: 'PATCH',
+        token: auth.token,
+        body: values,
+      });
+      setChildrenList(prev => prev.map(c => (c.id === childId ? applyProfileToChild(c, res.child) : c)));
+      void auth.refreshMe();
+    } else {
+      await demoAdminApi.patchChild(childId, values);
+    }
+    showNotification(tr('Child details saved.'));
+  };
   useEffect(() => {
     if (isServerMode) return;
-    const refresh = () => setChildrenList(prev => childrenFromRoster(prev));
+    const refresh = () => {
+      setChildrenList(prev => childrenFromRoster(prev));
+      setDemoStaff(staffFromRoster());
+    };
     window.addEventListener(DEMO_ADMIN_EVENT, refresh);
     return () => window.removeEventListener(DEMO_ADMIN_EVENT, refresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1255,6 +1356,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedChildId,
         activeChild,
         childrenList,
+        supervisedStaff,
+        updateChildProfile,
         activeTab,
         setActiveTab,
         language,

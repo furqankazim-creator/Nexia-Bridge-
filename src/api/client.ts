@@ -136,7 +136,26 @@ export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'void';
 
 export interface StaffProfile { specialty?: string; registrationNumber?: string; registrationAuthority?: string }
 export interface AdminUser extends StaffProfile { id: string; name: string; email: string; role: AuthUser['role']; childIds: string[]; disabled?: boolean; centerId: string | null; scope: StaffScope; title?: string; phone?: string; pending?: boolean; mustChangePassword?: boolean }
-export interface ChildProfile { preferredName?: string; dateOfBirth?: string; enrolmentDate?: string }
+export type ChildGender = '' | 'male' | 'female' | 'other';
+export type ChildSupportLevel = '' | 'level_1' | 'level_2' | 'level_3';
+export interface ChildProfile {
+  preferredName?: string;
+  dateOfBirth?: string;
+  enrolmentDate?: string;
+  gender?: ChildGender;
+  nationalId?: string;
+  primaryLanguage?: string;
+  diagnosis?: string;
+  supportLevel?: ChildSupportLevel;
+  medicalAlerts?: string;
+  intakeNotes?: string;
+  guardianName?: string;
+  guardianRelation?: string;
+  guardianPhone?: string;
+  emergencyContact?: string;
+  school?: string;
+  classroom?: string;
+}
 export interface AdminChild extends ChildProfile { id: string; name: string; inviteCode: string; centerId: string | null; archived: boolean }
 export interface CenterDetails {
   city?: string;

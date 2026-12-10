@@ -11,6 +11,7 @@ import { bankGoalIn } from '../../data/goalBankAr';
 import { trialCounts } from './ReviewTab';
 import { MedicalRecordsPanel } from '../medical/MedicalRecords';
 import { ParentChat } from '../common/FamilyPanel';
+import { ChildProfileForm, ChildProfileSummary } from '../admin/ChildDetailForm';
 import { BTN, BTN_GHOST, CARD, Chip, Empty, Field, INPUT, Pill, Sheet, Trend } from './ui';
 
 const disc = (r: string) => tr(DISCIPLINE_LABEL[r]?.en ?? r);
@@ -27,7 +28,7 @@ const dateOf = (iso: string) => new Date(iso).toLocaleDateString(uiLocale('en-GB
 
 type Sheet =
   | { kind: 'goal' | 'edit'; id: string }
-  | { kind: 'add' | 'bip' | 'home' | 'team' | 'notes' | 'medical' | 'chat'; childId: string }
+  | { kind: 'add' | 'bip' | 'home' | 'team' | 'notes' | 'medical' | 'chat' | 'profile'; childId: string }
   | null;
 
 export const ChildrenTab: React.FC = () => {
@@ -71,8 +72,9 @@ export const ChildrenTab: React.FC = () => {
           <article key={o.child.id} className={`${CARD} ${st.border} space-y-3 ${isOpen ? 'md:col-span-2' : ''}`} data-testid="caseload-child">
             <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : o.child.id)} className="w-full flex items-center justify-between gap-3 text-start">
               <span className="min-w-0">
-                <span className="block font-heading font-bold text-base">{o.child.name}</span>
+                <span className="block font-heading font-bold text-base">{o.child.name}{o.child.preferredName ? ` (${o.child.preferredName})` : ''}</span>
                 <span className="block text-xs text-[#6B6785]">{tr(`${o.goals.length} goals · ${o.sessions7d} sessions this week${o.lastSessionAt ? tr(` · last ${dateOf(o.lastSessionAt)}`) : ''}`)}</span>
+                {o.child.diagnosis && <span className="block text-[11px] text-[#6B6785]" dir="auto">{o.child.diagnosis}</span>}
                 {iep && <span className="block text-[11px] text-indigo-700">{tr(`IEP review ${dateOf(iep)}`)}</span>}
               </span>
               <span className="flex items-center gap-2 shrink-0"><Pill tone={st.tone}>{st.label}</Pill><ChevronDown className={`w-4 h-4 transition ${isOpen ? 'rotate-180' : ''}`} /></span>
@@ -85,6 +87,7 @@ export const ChildrenTab: React.FC = () => {
                     {alerts.map(({ g, h }) => <p key={g.id}>• {g.name}: {tr(h.reason)}</p>)}
                   </div>
                 )}
+                <ChildProfileSummary child={o.child} compact />
                 {o.child.assignedTeam.length > 0 && <p><b>{tr("Team:")}</b> {o.child.assignedTeam.map((m) => `${m.name} (${disc(m.role)})`).join(' · ')}</p>}
                 <div className="space-y-3 md:space-y-0 md:grid md:grid-cols-2 md:gap-4">
                 {o.byDiscipline.map((d) => (
@@ -101,12 +104,13 @@ export const ChildrenTab: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-1" data-testid="child-actions">
                   <button type="button" className={`${BTN} flex items-center justify-center gap-1`} onClick={() => setSheet({ kind: 'add', childId: o.child.id })}><Plus className="w-3.5 h-3.5" /> {tr(" Add goal")}</button>
+                  <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'profile', childId: o.child.id })} data-testid="edit-child-profile">{tr("Child details")}</button>
                   <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'bip', childId: o.child.id })}>{tr("Behavior plan")}</button>
                   <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'home', childId: o.child.id })}>{tr("Home practice")}</button>
                   <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'notes', childId: o.child.id })}>{tr(`Case notes (${caseNotes.filter((n) => n.childId === o.child.id).length})`)}</button>
                   <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'chat', childId: o.child.id })}>{tr(`Family chat${unreadFor('contact-circle', o.child.id) ? tr(` (${unreadFor('contact-circle', o.child.id)} new)`) : ''}`)}</button>
                   <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'medical', childId: o.child.id })}>{tr(`Medical records (${medicalRecords.filter((m) => m.childId === o.child.id).length})`)}</button>
-                  <button type="button" className={`${BTN_GHOST} col-span-2 md:col-span-1`} onClick={() => setSheet({ kind: 'team', childId: o.child.id })}>{tr(`Team change request${reqs ? tr(` (${reqs} open)`) : ''}`)}</button>
+                  <button type="button" className={BTN_GHOST} onClick={() => setSheet({ kind: 'team', childId: o.child.id })}>{tr(`Team change request${reqs ? tr(` (${reqs} open)`) : ''}`)}</button>
                 </div>
               </div>
             )}
@@ -132,7 +136,34 @@ export const ChildrenTab: React.FC = () => {
         </Sheet>
       )}
       {sheet?.kind === 'notes' && <CaseNotesSheet child={childrenList.find((c) => c.id === sheet.childId)!} onClose={() => setSheet(null)} />}
+      {sheet?.kind === 'profile' && <SupervisorChildProfileSheet child={childrenList.find((c) => c.id === sheet.childId)!} onClose={() => setSheet(null)} />}
     </div>
+  );
+};
+
+const SupervisorChildProfileSheet: React.FC<{ child: Child; onClose: () => void }> = ({ child, onClose }) => {
+  const { updateChildProfile, showNotification } = useApp();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Sheet title={tr(`Child details · ${child.name}`)} onClose={onClose}>
+      <ChildProfileForm
+        child={child}
+        isEditing
+        busy={busy}
+        onCancel={onClose}
+        onSave={async (values) => {
+          setBusy(true);
+          try {
+            await updateChildProfile(child.id, values);
+            onClose();
+          } catch (error) {
+            showNotification(error instanceof Error ? error.message : tr('Failed.'));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </Sheet>
   );
 };
 

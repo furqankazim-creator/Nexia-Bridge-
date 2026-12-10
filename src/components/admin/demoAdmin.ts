@@ -1,4 +1,4 @@
-import type { OrgSettings, PublicOrg, SettingsReply, AdminApi, AdminAuditEvent, AdminCenter, AdminChild, AdminInvoice, AdminUser, InvoiceStatus, InvoiceTotals } from '../../api/client';
+import type { OrgSettings, PublicOrg, SettingsReply, AdminApi, AdminAuditEvent, AdminCenter, AdminChild, AdminInvoice, AdminUser, ChildProfile, InvoiceStatus, InvoiceTotals } from '../../api/client';
 
 /**
  * The offline demo's stand-in for the administrator endpoints. Same shape as the real API, so every
@@ -28,9 +28,32 @@ const seed = (): Db => ({
     { id: 'center-jeddah', name: 'Jeddah Clinic', type: 'clinic', archived: false },
   ],
   kids: [
-    { id: 'child-lama', name: 'Lama Alharbi', inviteCode: '0AA50F5F', centerId: 'center-riyadh', archived: false },
-    { id: 'child-2', name: 'Maya Al-Rashid', inviteCode: '06BC0EC7', centerId: 'center-riyadh', archived: false },
-    { id: 'child-3', name: 'Tariq Al-Otaibi', inviteCode: '525276E5', centerId: 'center-jeddah', archived: false },
+    {
+      id: 'child-lama', name: 'Lama Alharbi', preferredName: 'Lama', dateOfBirth: '2020-04-12', enrolmentDate: '2025-09-01',
+      gender: 'female', nationalId: '1120458921', primaryLanguage: 'Arabic & English',
+      diagnosis: 'Language Delay & Sensory-Motor Integration', supportLevel: 'level_1',
+      medicalAlerts: 'Sensitive to loud sudden chimes; no known food allergies',
+      intakeNotes: 'Responds well to visual choice boards and 4-second wait time.',
+      guardianName: 'Sarah Alharbi', guardianRelation: 'Mother', guardianPhone: '+966 50 334 5566', emergencyContact: 'Khaled Alharbi (Father) · +966 50 334 7788',
+      school: 'Riyadh Inclusive Academy', classroom: 'Grade 1 - Lavender Room',
+      inviteCode: '0AA50F5F', centerId: 'center-riyadh', archived: false,
+    },
+    {
+      id: 'child-2', name: 'Maya Al-Rashid', preferredName: 'Maya', dateOfBirth: '2021-06-20', enrolmentDate: '2025-10-15',
+      gender: 'female', nationalId: '1128741033', primaryLanguage: 'Arabic',
+      diagnosis: 'Developmental Language Delay, Sensory Processing', supportLevel: 'level_2',
+      guardianName: 'Omar Al-Rashid', guardianRelation: 'Father', guardianPhone: '+966 55 210 9900',
+      school: 'Al-Noor International Academy', classroom: 'Kindergarten Blue',
+      inviteCode: '06BC0EC7', centerId: 'center-riyadh', archived: false,
+    },
+    {
+      id: 'child-3', name: 'Tariq Al-Otaibi', preferredName: 'Tariq', dateOfBirth: '2019-02-08', enrolmentDate: '2025-08-25',
+      gender: 'male', nationalId: '1109384756', primaryLanguage: 'Arabic & English',
+      diagnosis: 'ADHD (Combined Type), Dysgraphia', supportLevel: 'level_1',
+      guardianName: 'Fatima Al-Otaibi', guardianRelation: 'Mother', guardianPhone: '+966 54 887 1122',
+      school: 'Riyadh Modern School', classroom: 'Grade 2 - Green',
+      inviteCode: '525276E5', centerId: 'center-jeddah', archived: false,
+    },
   ],
   users: [
     user('demo-admin', 'System Administrator', 'admin@nexiabridge.sa', 'admin', 'Clinic operations', null, []),
@@ -73,11 +96,11 @@ const ok = <T,>(v: T) => Promise.resolve(structuredClone(v));
 const code = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 const stamp = (db: Db, action: string, details: Record<string, unknown> = {}) => { db.events.unshift({ id: `ev-${++db.n}`, at: new Date().toISOString(), userName: 'System Administrator', role: 'admin', action, details }); };
 
-/** Same rule as the server: centre-wide staff follow their centre. */
+/** Same rule as the server: centre-wide staff and centre supervisors follow their centre. */
 const syncScope = (db: Db) => {
   for (const u of db.users) {
     if (u.role === 'admin') continue;
-    if (u.scope === 'center' && u.centerId) u.childIds = db.kids.filter((k) => k.centerId === u.centerId && !k.archived).map((k) => k.id);
+    if ((u.scope === 'center' || u.role === 'supervisor') && u.centerId) u.childIds = db.kids.filter((k) => k.centerId === u.centerId && !k.archived).map((k) => k.id);
     if (u.scope === 'all') u.childIds = db.kids.filter((k) => !k.archived).map((k) => k.id);
   }
 };
@@ -133,7 +156,8 @@ export const demoAdminApi: AdminApi = {
     if (b.role === 'parent' && childIds.length === 0) fail('Link the parent to their child.');
     const centerId = b.role === 'parent' ? null : b.centerId ?? null;
     if (b.role !== 'parent' && centerId) for (const id of childIds) { const k = db.kids.find((x) => x.id === id); if (k?.centerId && k.centerId !== centerId) fail('Staff can only be linked to children of their own centre. Transfer the child first.'); }
-    const scope = b.role === 'parent' || b.role === 'admin' ? 'assigned' : b.scope ?? 'assigned';
+    const defaultScope = b.role === 'supervisor' && centerId && !childIds.length ? 'center' : 'assigned';
+    const scope = b.role === 'parent' || b.role === 'admin' ? 'assigned' : b.scope ?? defaultScope;
     if (scope === 'center' && !centerId) fail('Centre-wide visibility needs a centre.');
     const u = user(`u-${++db.n}`, b.name.trim(), b.email.trim().toLowerCase(), b.role, b.title ?? '', centerId, b.role === 'admin' ? [] : childIds, { scope, phone: b.phone ?? '', specialty: b.specialty, registrationNumber: b.registrationNumber, registrationAuthority: b.registrationAuthority });
     db.users.push(u);
@@ -195,16 +219,28 @@ export const demoAdminApi: AdminApi = {
   }),
   patchChild: (id, b) => mutate((db) => {
     const k = db.kids.find((x) => x.id === id) ?? fail('Child not found.');
-    if (b.name !== undefined) { if (b.name.trim().length < 2) fail('Enter the child’s name.'); k.name = b.name.trim(); }
-    if (b.preferredName !== undefined) k.preferredName = b.preferredName;
-    if (b.dateOfBirth !== undefined) k.dateOfBirth = b.dateOfBirth;
-    if (b.enrolmentDate !== undefined) k.enrolmentDate = b.enrolmentDate;
+    const profileKeys: (keyof ChildProfile)[] = [
+      'preferredName', 'dateOfBirth', 'enrolmentDate', 'gender', 'nationalId', 'primaryLanguage',
+      'diagnosis', 'supportLevel', 'medicalAlerts', 'intakeNotes',
+      'guardianName', 'guardianRelation', 'guardianPhone', 'emergencyContact',
+      'school', 'classroom',
+    ];
+    let profileUpdated = false;
+    if (b.name !== undefined) { if (b.name.trim().length < 2) fail('Enter the child’s name.'); k.name = b.name.trim(); profileUpdated = true; }
+    for (const key of profileKeys) {
+      if (b[key] !== undefined) {
+        (k as unknown as Record<string, unknown>)[key] = b[key];
+        profileUpdated = true;
+      }
+    }
     if (b.centerId !== undefined && b.centerId !== k.centerId) {
       k.centerId = b.centerId;
       for (const u of db.users) if (u.role !== 'parent' && u.role !== 'admin' && u.centerId && u.centerId !== b.centerId) u.childIds = u.childIds.filter((x) => x !== id);
       stamp(db, 'admin.update_child', { childId: id, transferredTo: b.centerId });
+      profileUpdated = false;
     }
-    if (b.archived !== undefined) { k.archived = b.archived; stamp(db, 'admin.update_child', { childId: id, archived: b.archived }); }
+    if (b.archived !== undefined) { k.archived = b.archived; stamp(db, 'admin.update_child', { childId: id, archived: b.archived }); profileUpdated = false; }
+    if (profileUpdated) stamp(db, 'admin.update_child', { childId: id });
     return k;
   }),
   setTeam: (id, userIds) => mutate((db) => {
@@ -217,7 +253,8 @@ export const demoAdminApi: AdminApi = {
     }
     for (const u of db.users) {
       if (u.role === 'parent' || u.role === 'admin') continue;
-      if (u.scope === 'all' || (u.scope === 'center' && u.centerId && u.centerId === k.centerId)) continue;
+      if (u.scope === 'all' || ((u.scope === 'center' || u.role === 'supervisor') && u.centerId && u.centerId === k.centerId)) continue;
+      if (u.role === 'supervisor' && !userIds.includes(u.id)) continue;
       const has = u.childIds.includes(id), want = userIds.includes(u.id);
       if (want && !has) u.childIds.push(id);
       if (!want && has) u.childIds = u.childIds.filter((x) => x !== id);

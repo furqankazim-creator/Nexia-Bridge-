@@ -62,8 +62,9 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
   const [password, setPassword] = useState(randomPassword());
   const [emailSetup, setEmailSetup] = useState(isStaff && data.staffSetupEmail);
   const [role, setRole] = useState<Role>(u?.role ?? group.roles[0]);
-  const [centerId, setCenterId] = useState(u ? u.centerId ?? '' : presetCentre ?? myCenterId ?? '');
-  const [scope, setScope] = useState<StaffScope>(u?.scope ?? (presetCentre && group.id === 'supervisor' ? 'center' : 'assigned'));
+  const initialCentre = u ? u.centerId ?? '' : presetCentre ?? myCenterId ?? '';
+  const [centerId, setCenterId] = useState(initialCentre);
+  const [scope, setScope] = useState<StaffScope>(u?.scope ?? (group.id === 'supervisor' ? (initialCentre ? 'center' : orgWide ? 'all' : 'assigned') : 'assigned'));
   const [childIds, setChildIds] = useState<string[]>(u?.childIds ?? (isParent && childId ? [childId] : []));
   const [tried, setTried] = useState(false);
   const close = () => setSheet(null);
@@ -166,7 +167,7 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
         )}
         {isOwner && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">{tr("A Super Admin can manage everything, including other Super Admins. Give this only to someone you fully trust.")}</p>}
         {!isOwner && <FormSection title={isParent ? tr('Their child') : isAdmin ? tr('Centre') : showCentre ? tr('Centre and access') : tr('Access')} icon={isParent || (!showCentre && !isAdmin) ? Users : Building2}>
-          {!isParent && (showCentre || isAdmin) && <Field label={tr("Centre")}><select aria-label={tr("Centre")} disabled={!orgWide} value={centerId} onChange={(e) => { setCenterId(e.target.value); setChildIds([]); if (!e.target.value || scope === 'all') setScope('assigned'); }} className={INPUT}><option value="">{isAdmin ? tr('Choose a centre') : tr('No centre')}</option>{centers.filter((c) => !c.archived || c.id === u?.centerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+          {!isParent && (showCentre || isAdmin) && <Field label={tr("Centre")}><select aria-label={tr("Centre")} disabled={!orgWide} value={centerId} onChange={(e) => { const next = e.target.value; setCenterId(next); setChildIds([]); if (role === 'supervisor') setScope(next ? 'center' : orgWide ? 'all' : 'assigned'); else if (!next || scope === 'all') setScope('assigned'); }} className={INPUT}><option value="">{isAdmin ? tr('Choose a centre') : tr('No centre')}</option>{centers.filter((c) => !c.archived || c.id === u?.centerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
           {isStaff && (showCentre || canSeeAll) && (
             <div role="group" aria-label={tr("Visibility")}>
               <span className="mb-1.5 block text-sm font-semibold">{tr("Visibility")}</span>

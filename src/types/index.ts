@@ -13,9 +13,22 @@ export type StatusChipType = 'Mastered' | 'Improving' | 'Developing' | 'Needs su
 export interface Child {
   id: string;
   name: string;
+  preferredName?: string;
+  dateOfBirth?: string;
+  enrolmentDate?: string;
+  gender?: '' | 'male' | 'female' | 'other';
+  nationalId?: string;
+  primaryLanguage?: string;
   age: number;
   avatar: string;
   diagnosis: string;
+  supportLevel?: '' | 'level_1' | 'level_2' | 'level_3';
+  medicalAlerts?: string;
+  intakeNotes?: string;
+  guardianName?: string;
+  guardianRelation?: string;
+  guardianPhone?: string;
+  emergencyContact?: string;
   caregivers: string[];
   school: string;
   classroom: string;
