@@ -77,3 +77,35 @@ test('approved and signed work cannot be changed by a therapist', async () => {
     await db.stop();
   }
 });
+
+test('a session cannot be recorded on a goal the supervisor has not approved', async () => {
+  process.env.MONGOMS_DOWNLOAD_DIR ||= path.resolve('server/.mongodb-binaries');
+  fs.mkdirSync(process.env.MONGOMS_DOWNLOAD_DIR, { recursive: true });
+  const db = await MongoMemoryServer.create({ binary: { version: '7.0.14' } });
+  await mongoose.connect(db.getUri('unapproved'));
+  const server = createApp({ jwtSecret: 'test-secret-test-secret-123', staffInviteCode: 'STAFF', authLimit: 10000 }).listen(0);
+  const call = async (method, url, body, token) => {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  try {
+    await Child.create({ _id: 'kid', name: 'Kid', inviteCode: 'KID00002' });
+    const passwordHash = await bcrypt.hash('password123', 4);
+    for (const [name, role] of [['Sup', 'supervisor'], ['Omar', 'speech']]) await User.create({ name, email: `${name}@x.com`.toLowerCase(), role, childIds: ['kid'], passwordHash });
+    const login = async (n) => (await call('POST', '/api/auth/login', { email: `${n}@x.com`, password: 'password123' })).body.token;
+    const S = await login('sup'), T = await login('omar');
+    const put = (token, col, rid, data) => call('PUT', `/api/records/${col}/${rid}`, { childId: 'kid', data: { id: rid, ...data } }, token);
+    const goal = { role: 'speech', name: 'New goal', approvalStatus: 'awaiting_approval' };
+    const session = { role: 'speech', targetId: 'g1', summary: {} };
+    assert.equal((await put(T, 'targets', 'g1', goal)).status, 200);
+    const blocked = await put(T, 'savedSessions', 's1', session);
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.body.error, /not approved/);
+    assert.equal((await put(S, 'targets', 'g1', { ...goal, approvalStatus: 'approved' })).status, 200);
+    assert.equal((await put(T, 'savedSessions', 's1', session)).status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await mongoose.disconnect();
+    await db.stop();
+  }
+});

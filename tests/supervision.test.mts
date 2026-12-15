@@ -202,3 +202,13 @@ test('inside the phone app, printing and saving files go through the app', async
   const { inPhoneApp } = await import('../src/utils/phoneBridge.ts');
   assert.equal(inPhoneApp(), false, 'a normal browser is not the phone app');
 });
+
+test('the therapy report can be written in Arabic, with no English labels left', async () => {
+  const { therapyReportText } = await import('../src/utils/therapyReport');
+  const summary = { scoredTrials: 10, percentIndependent: 70, meanLatencySec: null, frequency: null, ratePerMinute: null, meanDurationSec: null, partialPercent: null, wholePercent: null, mtsPercent: null, ioaPercent: null, integrityPercent: null } as never;
+  const text = therapyReportText({ heading: 'تقرير', goalsHeading: 'الأهداف', childName: 'عبير', therapist: 'سارة', targetName: 'هدف', summary, extra: [], goals: [{ name: 'هدف', currentPerformance: 60, masteryCriterion: '90%', status: 'teaching' } as never] }, true);
+  assert.match(text, /الأخصائي: سارة/);
+  assert.match(text, /باستقلالية: 70%/);
+  assert.match(text, /قيد التعليم/);
+  assert.doesNotMatch(text, /Therapist|THIS SESSION|Independent/);
+});

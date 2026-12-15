@@ -160,6 +160,10 @@ export const BehaviorPortal: React.FC = () => {
       showNotification(isAr ? 'أضف هدفاً سلوكياً أولاً من تبويب الأهداف.' : 'Add a behavior goal first (Targets tab), then save the datasheet.');
       return;
     }
+    if (behaviorTarget.approvalStatus !== 'approved') {
+      showNotification(isAr ? 'لم تتم الموافقة على هذا الهدف بعد. اطلب من المشرف الموافقة عليه أولاً.' : 'This goal is not approved yet. Ask your supervisor to approve it first.');
+      return;
+    }
     const summary = ds.buildSummary(plan);
     if (!hasRecordedData(summary)) {
       showNotification(isAr ? 'سجّل شيئاً في ورقة البيانات أولاً.' : 'Record something on the datasheet first.');
@@ -203,7 +207,15 @@ export const BehaviorPortal: React.FC = () => {
   /** Full official report: datasheet numbers + every BIP-tab section that has data. */
   const buildReportText = () => {
     const ioa = ds.ioaPercent !== null && (ds.s.ioaOn || selectedMeasures.includes('ioa')) ? ds.ioaPercent + '%' : 'N/A';
-    const head = `NEXIA BRIDGE CLINICAL SESSION REPORT
+    const head = isAr ? `تقرير جلسة نكسيا بريدج السريري
+الطفل: ${activeChild.name}${activeChild.age ? ` (${activeChild.age} سنة)` : ''}
+الأخصائي: ${currentUserName} (BCBA)
+الهدف: ${behaviorTarget.name}
+الأداء: ${percentIndependent}% باستقلالية (${ds.scoredCount} محاولات مسجلة)
+مستوى التلقين: ${currentPromptLevel}
+عدد مرات التكرار: ${frequencyCount}
+اتفاق الملاحظين: ${ioa}
+ملاحظات: ${sessionNotes}` : `NEXIA BRIDGE CLINICAL SESSION REPORT
 Child: ${activeChild.name}${activeChild.age ? ` (${activeChild.age} yrs)` : ''}
 Clinician: ${currentUserName} (BCBA)
 Target: ${behaviorTarget.name}
@@ -218,7 +230,7 @@ Notes: ${sessionNotes}`;
 
   const handleShareWithParents = () => {
     sendMessage(
-      `Behavior Therapy Session Report: ${activeChild.name} achieved ${percentIndependent}% independent accuracy in DTT. ${sessionNotes}`,
+      isAr ? `تقرير جلسة العلاج السلوكي: حقق ${activeChild.name} دقة ${percentIndependent}% باستقلالية في التدريب بالمحاولات المنفصلة. ${sessionNotes}` : `Behavior Therapy Session Report: ${activeChild.name} achieved ${percentIndependent}% independent accuracy in DTT. ${sessionNotes}`,
       'Behavior Progress'
     );
     showNotification(
@@ -312,6 +324,10 @@ Notes: ${sessionNotes}`;
   const handleSaveSoapNote = () => {
     if (!behaviorTarget.id) {
       showNotification(isAr ? 'أضف هدفاً سلوكياً أولاً من تبويب الأهداف.' : 'Add a behavior goal first (Targets tab).');
+      return;
+    }
+    if (behaviorTarget.approvalStatus !== 'approved') {
+      showNotification(isAr ? 'لم تتم الموافقة على هذا الهدف بعد. اطلب من المشرف الموافقة عليه أولاً.' : 'This goal is not approved yet. Ask your supervisor to approve it first.');
       return;
     }
     if (![soapSubjective, soapObjective, soapAssessment, soapPlan].some(x => x.trim())) {

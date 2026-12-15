@@ -209,7 +209,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
   const reportText = therapyReportText({
     heading: cfg.reportHeading, goalsHeading: cfg.goalsHeading, childName: activeChild.name, age: activeChild.age,
     therapist: currentUserName, targetName: goal?.name ?? '—', summary, extra: extraReportSections, goals: roleTargets,
-  });
+  }, language === 'ar');
 
   const payload = (notes: string) => ({
     childId: activeChild.id,
@@ -230,8 +230,15 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     return false;
   };
 
+  /** A session can only be recorded on a goal the supervisor has approved. */
+  const requireApproved = () => {
+    if (!goal || goal.approvalStatus === 'approved') return true;
+    showNotification(t('This goal is not approved yet. Ask your supervisor to approve it first.', 'لم تتم الموافقة على هذا الهدف بعد. اطلب من المشرف الموافقة عليه أولاً.'));
+    return false;
+  };
+
   const saveDatasheet = () => {
-    if (!requireGoal()) return;
+    if (!requireGoal() || !requireApproved()) return;
     const lines = summaryLines(summary);
     if (!hasRecordedData(summary)) { showNotification(t('Record something on the datasheet first.', 'سجّل شيئاً في ورقة البيانات أولاً.')); return; }
     saveSession(payload(lines.join(' · ')));
@@ -243,7 +250,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
   };
 
   const saveSoap = () => {
-    if (!requireGoal()) return;
+    if (!requireGoal() || !requireApproved()) return;
     if (![soapS, soapO, soapA, soapP].some((x) => x.trim())) { showNotification(t('Write at least one part of the note first.', 'اكتب جزءاً واحداً على الأقل من الملاحظة أولاً.')); return; }
     saveSession(payload(`[SOAP NOTE]\nS: ${soapS}\nO: ${soapO}\nA: ${soapA}\nP: ${soapP}`));
     triggerConfetti();

@@ -551,6 +551,12 @@ export function createApp({
     let next = { ...data, childId };
     const supervises = req.user.role === 'supervisor';
     const was = existing && !existing.deleted ? existing.data : null;
+    // A new session needs an approved goal: the supervisor has not agreed to this goal yet otherwise.
+    if (col === 'savedSessions' && !was && !supervises && typeof data.targetId === 'string') {
+      const goal = await RecordDoc.findOne({ col: 'targets', rid: data.targetId, childId });
+      const status = goal && !goal.deleted ? goal.data?.approvalStatus : undefined;
+      if (status && status !== 'approved') return res.status(409).json({ error: 'This goal is not approved yet. Ask your supervisor to approve it before recording a session.' });
+    }
     if (policy.write === 'supervisor' && !supervises) {
       // The one thing a therapist may do: mark feedback about their own work as read.
       if (col !== 'observations' || !was || !(was.therapistId ? was.therapistId === String(req.user.id) : was.therapistName === req.user.name)) return res.status(403).json({ error: 'Only a supervisor can change this.' });

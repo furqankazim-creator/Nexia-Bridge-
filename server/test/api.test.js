@@ -272,6 +272,8 @@ test('admin endpoints are for administrators only', async () => {
 test('an administrator sees figures and status, never clinical text, chats or practice data', async () => {
   const T = therapist.body.token, A = admin.body.token;
   await put(T, 'targets', 'tg1', 'child-a', { id: 'tg1', childId: 'child-a', name: 'Requesting help', approvalStatus: 'awaiting_approval' });
+  assert.equal((await put(T, 'savedSessions', 'ss0', 'child-a', { id: 'ss0', childId: 'child-a', role: 'speech', targetId: 'tg1', summary: {} })).status, 409, 'no session on a goal that is still awaiting approval');
+  await put(supervisor.body.token, 'targets', 'tg1', 'child-a', { id: 'tg1', childId: 'child-a', name: 'Requesting help', approvalStatus: 'approved' });
   await put(T, 'savedSessions', 'ss1', 'child-a', { id: 'ss1', childId: 'child-a', role: 'speech', therapistName: 'Dr T', targetId: 'tg1', targetName: 'Requesting help', savedAt: '2026-10-15T10:00:00Z', summary: { percentIndependent: 80 }, notes: 'CONFIDENTIAL SOAP TEXT', data: { trials: [] } });
   await put(T, 'bips', 'child-a', 'child-a', { childId: 'child-a', status: 'active', version: 2, targetBehavior: 'PRIVATE BEHAVIOUR', crisisPlan: 'PRIVATE PLAN' });
   await put(T, 'abcRecords', 'abcx', 'child-a', { id: 'abcx', behavior: 'PRIVATE ABC' });
