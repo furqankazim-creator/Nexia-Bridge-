@@ -18,7 +18,7 @@ export const THREAD_OWNER = {
   ot: 'contact-ot',
   behavior: 'contact-bcba',
   teacher: 'contact-teacher',
-  remedial: 'contact-teacher',
+  remedial: 'contact-remedial',
   supervisor: 'contact-circle',
 };
 export const THREAD_IDS = [...new Set(Object.values(THREAD_OWNER))];
@@ -72,6 +72,9 @@ export const POLICY = {
   savedSessions: { read: 'all', write: 'staff' },
   // Parents read tasks and may only tick them off (done / doneAt / parentNote)
   homeTasks: { read: 'all', write: 'staff', parentFields: ['done', 'doneAt', 'parentNote'] },
+  // One check-in per home task per day ("taskId:yyyy-mm-dd"): the parent says how it went (and may add a photo);
+  // the therapist may only add a reply. Rules in app.js (buildHomePractice). Administrators never read them.
+  homePractice: { read: 'all', write: 'all' },
   // Medical reports and history. Only a parent writes them; staff read only what the parent chose to share
   // (with the whole team or with chosen roles). Administrators never read them.
   medicalRecords: { read: 'all', write: 'parent', staffVisible: (d, user) => sharedWith(d, user.role) },
@@ -94,8 +97,9 @@ export const canRead = (user, col) => {
 /** What a parent receives of a record. Clinical text and the supervisor's notes stay with the team. */
 const shapeForFamily = (col, data) => {
   if (col === 'savedSessions') {
-    const { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds, measureIds, summary } = data;
-    return { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds: procedureIds ?? [], measureIds: measureIds ?? [], summary, notes: '', data: {} };
+    const { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds, measureIds, summary, familyNote } = data;
+    // familyNote is the therapist's plain-words note written for the family; the SOAP note stays with the team.
+    return { id, childId, role, therapistName, targetId, targetName, savedAt, procedureIds: procedureIds ?? [], measureIds: measureIds ?? [], summary, notes: '', data: {}, ...(familyNote ? { familyNote } : {}) };
   }
   if (col === 'targets') {
     // eslint-disable-next-line no-unused-vars

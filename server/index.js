@@ -6,6 +6,8 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import { createApp } from './app.js';
+import { splitRemedialThread } from './migrations.js';
+import { expoPushSender } from './notify.js';
 import { createMailer } from './mail.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -93,6 +95,10 @@ try {
   process.exit(1);
 }
 
+// One-time data moves for older databases, before any request is served.
+const movedToRemedial = await splitRemedialThread();
+if (movedToRemedial) console.log(`Chats: moved ${movedToRemedial} remedial-teacher message(s) into their own chat.`);
+
 // The driver reconnects by itself; say when the connection drops and when it is back.
 mongoose.connection.on('disconnected', () => console.warn(`${new Date().toLocaleTimeString()} MongoDB: connection lost, retrying…`));
 mongoose.connection.on('reconnected', () => console.log(`${new Date().toLocaleTimeString()} MongoDB: connected again`));
@@ -126,7 +132,12 @@ const localOwnerSetup = process.env.LOCAL_OWNER_SETUP === 'on';
 if (localOwnerSetup && (HOST !== '127.0.0.1' || process.env.TRUST_PROXY)) {
   throw new Error('LOCAL_OWNER_SETUP requires HOST=127.0.0.1 and a direct connection without a reverse proxy.');
 }
-const app = createApp({ localOwnerSetup, staffSetupUrl, mailer, emailVerification, twoStep, jwtSecret, staffInviteCode, authLimit: Number(process.env.AUTH_LIMIT) || 30, corsOrigin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()) : true, trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY : false });
+// Phone alerts go through Expo's push service (no key needed). PUSH=off keeps them in the app only.
+const pushSender = process.env.PUSH === 'off' ? null : expoPushSender;
+const app = createApp({ pushSender, localOwnerSetup, staffSetupUrl, mailer, emailVerification, twoStep, jwtSecret, staffInviteCode, authLimit: Number(process.env.AUTH_LIMIT) || 30, corsOrigin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()) : true, trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY : false });
+// Day-before appointment reminders: checked every five minutes.
+const reminders = setInterval(() => app.sendAppointmentReminders().catch((e) => console.warn(`Reminders: ${e.message}`)), 5 * 60_000);
+reminders.unref();
 const server = app.listen(PORT, HOST, () => {
   console.log(`\nNexia Bridge API listening on http://${HOST}:${PORT}`);
   console.log(`Staff need administrator approval · email verification ${emailVerification && mailer ? 'on' : 'off'} · two-step sign-in ${mailer ? twoStep : 'off'}`);

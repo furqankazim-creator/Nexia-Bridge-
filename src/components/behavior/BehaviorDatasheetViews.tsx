@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Award, Camera, ChevronDown, Check, Minus, Pause, Play, Plus, Save, Share2, Sliders } from 'lucide-react';
+import { Award, Camera, ChevronDown, Check, Minus, Pause, Play, Plus, Save, Share2, Sliders, Sparkles } from 'lucide-react';
 import { procedureName, measureName, PLAN_CONFIG } from '../../data/planConfig';
 import { downscaleImage } from '../../utils/image';
 import { useSupervisorFeedback } from '../common/SupervisorFeedbackCard';
@@ -61,12 +61,12 @@ interface Props {
 /* ---------- small building blocks ---------- */
 
 const CARD =
-  'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3';
+  'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3';
 const BTN_PRIMARY =
-  'py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0B5F58] text-white text-sm font-bold active:scale-95 transition disabled:opacity-50';
+  'py-2.5 px-4 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-95 transition disabled:opacity-50';
 const BTN_GHOST =
-  'py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 dark:border-teal-700 text-sm font-semibold bg-white dark:bg-transparent hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition disabled:opacity-50';
-const ROW = 'flex items-center justify-between text-sm py-2 border-b border-[#EDE8DF] dark:border-[#38325E] last:border-b-0';
+  'py-2.5 px-4 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold bg-white dark:bg-[#1B1833] hover:border-[#4F46E5]/50 active:scale-95 transition disabled:opacity-50';
+const ROW = 'flex items-center justify-between text-sm py-2 border-b border-[#EFECE5] dark:border-[#2B2648] last:border-b-0';
 
 const Card: React.FC<{ title: string; subtitle?: React.ReactNode; eyebrow?: string; children?: React.ReactNode }> = ({
   title,
@@ -77,10 +77,10 @@ const Card: React.FC<{ title: string; subtitle?: React.ReactNode; eyebrow?: stri
   <section className={CARD}>
     <div>
       {eyebrow && (
-        <span className="text-[11px] font-semibold text-[#0F766E] dark:text-teal-400 block mb-0.5">{eyebrow}</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block mb-0.5">{eyebrow}</span>
       )}
-      <h3 className="font-heading font-bold text-base text-[#0F2A27] dark:text-white">{title}</h3>
-      {subtitle && <p className="text-xs text-[#5C706C] dark:text-gray-400 mt-0.5">{subtitle}</p>}
+      <h3 className="font-heading font-bold text-[15px] sm:text-base text-[#17152B] dark:text-white leading-snug">{title}</h3>
+      {subtitle && <p className="text-xs text-[#6B6785] dark:text-[#9D99B8] mt-0.5 leading-relaxed">{subtitle}</p>}
     </div>
     {children}
   </section>
@@ -98,7 +98,7 @@ const Stepper: React.FC<{ value: number; onChange: (v: number) => void; min?: nu
       type="button"
       aria-label={`${label} −1`}
       onClick={() => onChange(Math.max(min, value - 1))}
-      className="w-7 h-7 rounded-lg border border-[#DCE3E1] dark:border-[#38325E] flex items-center justify-center text-[#5C706C] hover:bg-gray-50 dark:hover:bg-gray-800 active:scale-95"
+      className="w-7 h-7 rounded-lg border border-[#EAE5DC] dark:border-[#2E294D] flex items-center justify-center text-[#5C5975] hover:bg-[#F4F1EA] dark:hover:bg-white/10 active:scale-95"
     >
       <Minus className="w-3.5 h-3.5" />
     </button>
@@ -107,7 +107,7 @@ const Stepper: React.FC<{ value: number; onChange: (v: number) => void; min?: nu
       type="button"
       aria-label={`${label} +1`}
       onClick={() => onChange(Math.min(max, value + 1))}
-      className="w-7 h-7 rounded-lg border border-[#DCE3E1] dark:border-[#38325E] flex items-center justify-center text-[#0F766E] hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95"
+      className="w-7 h-7 rounded-lg border border-[#EAE5DC] dark:border-[#2E294D] flex items-center justify-center text-[#4F46E5] dark:text-[#A5B4FC] hover:bg-[#EEF2FF] dark:hover:bg-[#272252] active:scale-95"
     >
       <Plus className="w-3.5 h-3.5" />
     </button>
@@ -121,16 +121,16 @@ const YesNoCell: React.FC<{ n: number; state: 'Yes' | 'No' | null; onClick: () =
   <button
     type="button"
     onClick={onClick}
-    className={`flex flex-col items-center justify-center py-2 rounded-xl border-[1.5px] transition active:scale-95 ${
+    className={`flex flex-col items-center justify-center py-2.5 rounded-2xl border-[1.5px] transition active:scale-95 ${
       state === 'Yes'
         ? 'bg-[#DDF5EA] dark:bg-emerald-950/60 border-emerald-500 text-[#0B6B47] dark:text-emerald-300'
         : state === 'No'
-        ? 'bg-[#F1F3F2] dark:bg-gray-800 border-gray-400 text-gray-700 dark:text-gray-300'
-        : 'bg-white dark:bg-[#1F1B3A] border-[#DCE3E1] dark:border-[#38325E] text-gray-400'
+        ? 'bg-[#FDE3E4]/70 dark:bg-rose-950/40 border-rose-400 text-[#B91C1C] dark:text-rose-300'
+        : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#6B6785] hover:border-[#4F46E5]/50'
     }`}
   >
-    <span className="text-[11px] text-[#5C706C]">{n}</span>
-    <span className="text-sm font-bold">{state ?? ''}</span>
+    <span className="text-[11px] font-medium opacity-75">{n}</span>
+    <span className="text-sm font-bold">{state ?? '·'}</span>
   </button>
 );
 
@@ -291,7 +291,7 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
               ? 'bg-[#FFF1CC] dark:bg-amber-950/60 border-amber-500 text-[#B7791F] dark:text-amber-300'
               : res === '-'
               ? 'bg-[#FDE3E4] dark:bg-rose-950/60 border-rose-500 text-[#D63B3B] dark:text-rose-300'
-              : 'bg-white dark:bg-[#1F1B3A] border-[#0F766E]/60 text-[#0F766E]';
+              : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#D8E0FF] dark:border-[#38325E] text-[#4F46E5] dark:text-[#A5B4FC] hover:border-[#4F46E5]/60';
           return (
             <button
               key={i}
@@ -333,8 +333,8 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
           >
             <div className="flex items-center gap-3">
               <div className="min-w-[56px]">
-                <span className="text-4xl font-bold font-heading text-[#0F2A27] dark:text-white tabular-nums">{s.frequency}</span>
-                {!main && <span className="text-xs text-[#5C706C] ms-1.5">{t('occurrences', 'مرات')}</span>}
+                <span className="text-4xl font-extrabold font-heading text-[#17152B] dark:text-white tabular-nums">{s.frequency}</span>
+                {!main && <span className="text-xs text-[#6B6785] ms-1.5">{t('occurrences', 'مرات')}</span>}
               </div>
               <button type="button" onClick={() => set((p) => ({ frequency: p.frequency + 1 }))} className={`${BTN_PRIMARY} flex-1 text-base py-3.5`}>
                 +1
@@ -351,8 +351,8 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
         return (
           <Card key={id} title={t('Rate', 'المعدل')} subtitle={t('Count divided by observation time', 'العدد مقسوماً على زمن الملاحظة')}>
             <div>
-              <span className="text-4xl font-bold font-heading text-[#0F2A27] dark:text-white tabular-nums">{ds.ratePerMinute.toFixed(2)}</span>
-              <span className="text-xs text-[#5C706C] ms-1.5">{t('per minute', 'في الدقيقة')}</span>
+              <span className="text-4xl font-extrabold font-heading text-[#17152B] dark:text-white tabular-nums">{ds.ratePerMinute.toFixed(2)}</span>
+              <span className="text-xs text-[#6B6785] ms-1.5">{t('per minute', 'في الدقيقة')}</span>
             </div>
             <div>
               <div className={ROW}>
@@ -379,8 +379,8 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
         return (
           <Card key={id} title={t('Duration', 'المدة')} subtitle={t('Time from start to end of each episode', 'الوقت من بداية كل نوبة إلى نهايتها')}>
             <div>
-              <span className="text-4xl font-bold font-heading text-[#0F2A27] dark:text-white tabular-nums">{fmtClock2(s.durationCurrent)}</span>
-              <span className="text-xs text-[#5C706C] ms-1.5">{t('current episode', 'النوبة الحالية')}</span>
+              <span className="text-4xl font-extrabold font-heading text-[#17152B] dark:text-white tabular-nums">{fmtClock2(s.durationCurrent)}</span>
+              <span className="text-xs text-[#6B6785] ms-1.5">{t('current episode', 'النوبة الحالية')}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => set({ durationRunning: true })} disabled={s.durationRunning} className={`${BTN_PRIMARY} flex items-center justify-center gap-1.5`}>
@@ -1065,7 +1065,7 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
                 value={newStep}
                 onChange={(e) => setNewStep(e.target.value)}
                 placeholder={t('Add a procedure step', 'أضف خطوة إجرائية')}
-                className="flex-1 min-w-0 text-sm px-3 py-2 rounded-xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]"
+                className="flex-1 min-w-0 text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5]"
               />
               <button type="submit" className={BTN_GHOST}>{t('Add', 'إضافة')}</button>
             </form>
@@ -1093,13 +1093,13 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
         ] as const
       ).map(([key, label, ph]) => (
         <label key={key} className="block">
-          <span className="text-xs font-bold text-[#0F2A27] dark:text-white block mb-1">{label}</span>
+          <span className="text-xs font-bold text-[#17152B] dark:text-white block mb-1">{label}</span>
           <input
             value={s.definition[key]}
             onChange={(e) => set((p) => ({ definition: { ...p.definition, [key]: e.target.value } }))}
             placeholder={ph}
             dir="auto"
-            className="w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]"
+            className="w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5] focus:bg-white transition"
           />
         </label>
       ))}
@@ -1107,13 +1107,13 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
   );
 
   const NotInPlan = (id: string) => (
-    <section key={id} className={`${CARD} !space-y-2 opacity-90`}>
+    <section key={id} className={`${CARD} !space-y-2 border-dashed`}>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-heading font-bold text-sm text-[#0F2A27] dark:text-white">{measureName(id, isAr)}</h3>
-          <p className="text-xs text-[#5C706C] dark:text-gray-400">{t('Not in your plan', 'ليس ضمن خطتك')}</p>
+          <h3 className="font-heading font-bold text-sm text-[#17152B] dark:text-white">{measureName(id, isAr)}</h3>
+          <p className="text-xs text-[#6B6785] dark:text-[#9D99B8]">{t('Not in your plan', 'ليس ضمن خطتك')}</p>
         </div>
-        <button type="button" onClick={() => onAddMeasure(id)} className={`${BTN_GHOST} !py-1.5 !px-3 !text-xs shrink-0`}>
+        <button type="button" onClick={() => onAddMeasure(id)} className={`${BTN_GHOST} !py-2 !px-3.5 !text-xs shrink-0`}>
           + {t('Add to plan', 'أضف إلى الخطة')}
         </button>
       </div>
@@ -1156,73 +1156,99 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
 
   return (
     <div className="space-y-4 pb-28 animate-in fade-in" data-testid="behavior-datasheet">
-      {/* Role + child picker */}
-      <div className="flex items-center justify-between pt-1">
-        <span className="text-sm font-bold text-[#0E5E57] dark:text-teal-300">{roleLabel}</span>
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setChildMenuOpen((o) => !o)}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-[#1F1B3A] text-xs font-semibold text-[#0F2A27] dark:text-white hover:border-[#0F766E] transition"
-          >
-            <span>[{childName}]</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#5C706C]" />
-          </button>
-          {childMenuOpen && (
-            <div className="absolute end-0 mt-1 w-48 bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-xl shadow-warm py-1 z-30">
-              {childrenList.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    onChildChange(c.id);
-                    setChildMenuOpen(false);
-                  }}
-                  className={`w-full text-start px-3 py-1.5 text-xs flex items-center justify-between hover:bg-[#F4EEE6] dark:hover:bg-[#252044] ${
-                    c.id === activeChildId ? 'font-bold text-[#0F766E]' : 'text-[#1F1B3A] dark:text-gray-300'
-                  }`}
-                >
-                  <span>{c.name}</span>
-                  {c.id === activeChildId && <Check className="w-3.5 h-3.5" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Executive Clinical Session Hero (matching Super Admin, Parent & Teacher) */}
+      <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#4F46E5] via-[#4338CA] to-[#312E81] text-white p-5 sm:p-6 shadow-md">
+        <div className="absolute -top-12 -end-12 w-40 h-40 rounded-full bg-white/10 blur-2xl pointer-events-none" />
 
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-[28px] leading-tight font-bold text-[#0F2A27] dark:text-white">
+        {/* Top row: Role badge + Child picker pill */}
+        <div className="relative flex items-center justify-between gap-2 mb-3">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold tracking-wide backdrop-blur-xs">
+            <Sparkles className="w-3 h-3" />
+            {roleLabel}
+          </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setChildMenuOpen((o) => !o)}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold text-white backdrop-blur-xs transition"
+            >
+              <span className="truncate max-w-[140px]">{childName}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            </button>
+            {childMenuOpen && (
+              <div className="absolute end-0 mt-1.5 w-48 bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-2xl shadow-float py-1.5 z-30">
+                {childrenList.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      onChildChange(c.id);
+                      setChildMenuOpen(false);
+                    }}
+                    className={`w-full text-start px-3.5 py-2 text-xs flex items-center justify-between hover:bg-[#FAF8F5] dark:hover:bg-[#252044] ${
+                      c.id === activeChildId ? 'font-bold text-[#4F46E5] dark:text-[#A5B4FC]' : 'text-[#17152B] dark:text-gray-200'
+                    }`}
+                  >
+                    <span className="truncate">{c.name}</span>
+                    {c.id === activeChildId && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Title & subtitle */}
+        <div className="relative space-y-1">
+          <h2 className="font-heading text-[22px] sm:text-[26px] leading-tight font-extrabold tracking-tight">
             {t(PAGE_TITLES[view].en, PAGE_TITLES[view].ar)}
           </h2>
-          <p className="text-sm text-[#5C706C] dark:text-[#A5A0C2] mt-1">
+          <p className="text-xs sm:text-[13px] text-indigo-100/90 leading-relaxed">
             {isMain ? `${t('Built from your chosen procedures and measures.', 'مبنية من الإجراءات وطرق القياس التي اخترتها.')} ` : ''}
             {sampleNote}{' '}
-            {!isServerMode && <button
-              type="button"
-              onClick={ds.isSample ? ds.clearSample : ds.restoreSample}
-              className="underline text-[#0F766E] dark:text-teal-300 font-semibold"
-            >
-              {ds.isSample ? t('Clear sample data', 'مسح البيانات التجريبية') : t('Load sample data', 'تحميل بيانات تجريبية')}
-            </button>}
+            {!isServerMode && (
+              <button
+                type="button"
+                onClick={ds.isSample ? ds.clearSample : ds.restoreSample}
+                className="underline text-white font-bold"
+              >
+                {ds.isSample ? t('Clear sample data', 'مسح البيانات التجريبية') : t('Load sample data', 'تحميل بيانات تجريبية')}
+              </button>
+            )}
           </p>
         </div>
-      </div>
 
-      {/* Plan / report shortcuts */}
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={onEditPlan} className="px-3 py-1.5 rounded-xl bg-[#0F766E] text-xs font-semibold text-white hover:bg-[#0B5F58] transition flex items-center gap-1.5">
-          <Sliders className="w-3.5 h-3.5" /> {t('Edit plan', 'تعديل الخطة')}
-          {feedbackCount > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#3B2A00] text-[10px] font-bold flex items-center justify-center" data-testid="plan-feedback-badge" aria-label={`${feedbackCount} supervisor feedback`}>{feedbackCount}</span>}
-        </button>
-        <button type="button" onClick={onOpenReport} className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] text-xs font-semibold text-[#0F766E] dark:text-teal-300 hover:border-[#0F766E] transition flex items-center gap-1.5">
-          <Share2 className="w-3.5 h-3.5" /> {t('Report', 'تقرير')}
-        </button>
-      </div>
+        {/* Plan / report actions + live trial snapshot */}
+        <div className="relative flex flex-wrap items-center gap-2 mt-4 pt-3.5 border-t border-white/15">
+          <button
+            type="button"
+            onClick={onEditPlan}
+            className="px-3.5 py-2 rounded-2xl bg-white text-[#4338CA] hover:bg-indigo-50 text-xs font-extrabold shadow-xs active:scale-95 transition flex items-center gap-1.5"
+          >
+            <Sliders className="w-3.5 h-3.5" /> {t('Edit plan', 'تعديل الخطة')}
+            {feedbackCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-[#3B2A00] text-[10px] font-bold flex items-center justify-center" data-testid="plan-feedback-badge" aria-label={`${feedbackCount} supervisor feedback`}>
+                {feedbackCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenReport}
+            className="px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold text-white backdrop-blur-xs active:scale-95 transition flex items-center gap-1.5"
+          >
+            <Share2 className="w-3.5 h-3.5" /> {t('Report', 'تقرير')}
+          </button>
+          {trialGrid && (
+            <span className="ms-auto px-3 py-1.5 rounded-2xl bg-white/12 text-[11px] font-bold tabular-nums">
+              {ds.scoredCount}/10 · {ds.percentIndependent}%
+            </span>
+          )}
+        </div>
+      </section>
 
       {/* Page tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist">
+      <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5" role="tablist">
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -1230,10 +1256,10 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
             role="tab"
             aria-selected={view === tab.id}
             onClick={() => setView(tab.id)}
-            className={`px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition border ${
+            className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-2xl sm:rounded-full text-[11.5px] sm:text-xs text-center truncate transition border ${
               view === tab.id
-                ? 'bg-[#0F766E] border-[#0F766E] text-white font-semibold'
-                : 'bg-white dark:bg-[#1F1B3A] border-[#DCE3E1] dark:border-[#38325E] text-[#5C706C] dark:text-gray-300'
+                ? 'bg-[#4F46E5] border-[#4F46E5] text-white font-bold shadow-xs'
+                : 'bg-white dark:bg-[#1B1833] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#A9A5C7] font-semibold'
             }`}
           >
             {t(tab.en, tab.ar)}
@@ -1244,9 +1270,9 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
       {/* ===== MAIN: built from the plan ===== */}
       {isMain && (
         <>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             {plan.procedureIds.map((pid) => (
-              <span key={pid} className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#D9F0EA] border border-[#0F766E] text-[#0B4F49] dark:bg-teal-950 dark:border-teal-400 dark:text-teal-200 whitespace-nowrap">
+              <span key={pid} className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EEF2FF] border border-[#D8E0FF] text-[#4338CA] dark:bg-[#272252] dark:border-[#3A3370] dark:text-[#A5B4FC]">
                 ✓ {procedureName(pid, isAr)}
               </span>
             ))}
@@ -1271,10 +1297,10 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
                         type="button"
                         aria-pressed={sel}
                         onClick={() => set({ promptLevel: p })}
-                        className={`px-4 py-2 rounded-full text-[13px] border transition active:scale-95 ${
+                        className={`px-3.5 py-2 rounded-full text-[12.5px] border transition active:scale-95 ${
                           sel
-                            ? 'bg-[#D9F0EA] border-[#0F766E] border-[1.5px] text-[#0B4F49] font-bold dark:bg-teal-950 dark:border-teal-400 dark:text-teal-100'
-                            : 'bg-white border-[#DCE3E1] text-[#16302C] dark:bg-[#1F1B3A] dark:border-[#38325E] dark:text-gray-200'
+                            ? 'bg-[#4F46E5] border-[#4F46E5] text-white font-bold shadow-xs'
+                            : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#17152B] dark:text-gray-200 font-semibold'
                         }`}
                       >
                         {sel && '✓ '}
@@ -1285,13 +1311,21 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
                 </div>
               </Card>
 
-              <Card title={t('Summary', 'الملخص')}>
-                <p className="text-sm text-[#16302C] dark:text-gray-200">
-                  {ds.independentCount} {t('of', 'من')} {ds.scoredCount} {t('trials independent so far', 'محاولات مستقلة حتى الآن')} ({ds.percentIndependent}%).
-                </p>
-                <p className="text-sm text-[#5C706C] dark:text-gray-400">
-                  {t('Mastery criterion', 'معيار الإتقان')}: {MASTERY_CRITERION}% {t('across', 'عبر')} {MASTERY_SESSIONS} {t('sessions', 'جلسات')}.
-                </p>
+              <Card title={t('Live session summary', 'ملخص الجلسة المباشر')}>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] p-2.5">
+                    <span className="font-heading font-extrabold text-lg text-[#4F46E5] dark:text-[#A5B4FC] tabular-nums block">{ds.percentIndependent}%</span>
+                    <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8]">{t('Independent', 'مستقل')}</span>
+                  </div>
+                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] p-2.5">
+                    <span className="font-heading font-extrabold text-lg text-[#17152B] dark:text-white tabular-nums block">{ds.independentCount}/{ds.scoredCount}</span>
+                    <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8]">{t('Trials', 'المحاولات')}</span>
+                  </div>
+                  <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] p-2.5">
+                    <span className="font-heading font-extrabold text-lg text-emerald-600 dark:text-emerald-300 tabular-nums block">{MASTERY_CRITERION}%</span>
+                    <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8]">{t(`${MASTERY_SESSIONS} sessions`, `${MASTERY_SESSIONS} جلسات`)}</span>
+                  </div>
+                </div>
               </Card>
             </>
           )}
@@ -1320,12 +1354,12 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
 
           {has('ioa') && renderMeasure('ioa', true)}
 
-          {/* Second observer toggle (PDF page 5) */}
-          <section className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] px-5 py-4 flex items-center justify-between shadow-card">
+          {/* Second observer toggle */}
+          <section className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] px-5 py-4 flex items-center justify-between shadow-card">
             <div>
-              <span className="font-heading font-bold text-base text-[#0F2A27] dark:text-white block">{t('Second observer (IOA)', 'الملاحظ الثاني (IOA)')}</span>
+              <span className="font-heading font-bold text-base text-[#17152B] dark:text-white block">{t('Second observer (IOA)', 'الملاحظ الثاني (IOA)')}</span>
               {s.ioaOn && (
-                <span className="text-xs text-[#5C706C]">
+                <span className="text-xs text-[#6B6785] dark:text-[#9D99B8]">
                   {ds.ioaPercent === null
                     ? t('Enter both observers’ counts in Other 2', 'أدخل عدّ الملاحظين في «أخرى 2»')
                     : `${t('Agreement', 'الاتفاق')}: ${ds.ioaPercent}%`}
@@ -1338,7 +1372,7 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
               aria-checked={s.ioaOn}
               onClick={() => set((p) => ({ ioaOn: !p.ioaOn }))}
               className={`min-w-[64px] px-4 py-2 rounded-full text-sm font-bold border-[1.5px] transition ${
-                s.ioaOn ? 'bg-[#0F766E] border-[#0F766E] text-white' : 'bg-white dark:bg-transparent border-[#9DB5B0] text-[#5C706C]'
+                s.ioaOn ? 'bg-[#4F46E5] border-[#4F46E5] text-white shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#6B6785] dark:text-[#A9A5C7]'
               }`}
             >
               {s.ioaOn ? t('On', 'تشغيل') : t('Off', 'إيقاف')}
@@ -1367,7 +1401,7 @@ export const BehaviorDatasheetViews: React.FC<Props> = ({
 
       {beforeSave}
 
-      <button type="button" onClick={onSave} className="w-full py-3.5 rounded-2xl bg-[#0F766E] hover:bg-[#0B5F58] text-white font-heading font-semibold text-base shadow-warm flex items-center justify-center gap-2 active:scale-[0.98] transition">
+      <button type="button" onClick={onSave} className="w-full py-3.5 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white font-heading font-bold text-base shadow-sm flex items-center justify-center gap-2 active:scale-[0.98] transition">
         <Save className="w-4 h-4" />
         {t('Save session', 'حفظ الجلسة')}
       </button>

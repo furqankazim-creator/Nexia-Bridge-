@@ -3,10 +3,10 @@ import { Mic, Square, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AudioClip } from '../../types';
 
-const CARD = 'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3';
-const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]';
-const BTN = 'py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0B5F58] text-white text-sm font-bold active:scale-95 transition disabled:opacity-50';
-const BTN_GHOST = 'py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 dark:border-teal-700 text-sm font-semibold bg-white dark:bg-transparent active:scale-95 transition';
+const CARD = 'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3';
+const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] outline-none focus:border-[#4F46E5] focus:bg-white transition';
+const BTN = 'py-2.5 px-4 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-95 transition disabled:opacity-50';
+const BTN_GHOST = 'py-2.5 px-4 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold bg-white dark:bg-[#1B1833] active:scale-95 transition';
 
 /** Recordings stay short and low-bitrate so each one is small enough to save and sync (about 130 KB at most). */
 export const MAX_SECONDS = 45;
@@ -40,7 +40,7 @@ export const toPeaks = (levels: number[]): number[] => {
 const Wave: React.FC<{ peaks: number[]; live?: boolean }> = ({ peaks, live }) => (
   <div className={`flex items-center justify-between gap-[3px] h-10 px-1 ${live ? 'opacity-90' : ''}`} aria-hidden data-testid={live ? 'wave-live' : 'wave'}>
     {(peaks.length ? peaks : Array(BARS).fill(0.05)).map((v, i) => (
-      <span key={i} className="flex-1 max-w-[6px] rounded-full bg-[#0F766E]" style={{ height: `${Math.max(8, v * 100)}%` }} />
+      <span key={i} className="flex-1 max-w-[6px] rounded-full bg-[#4F46E5]" style={{ height: `${Math.max(8, v * 100)}%` }} />
     ))}
   </div>
 );
@@ -197,7 +197,7 @@ export const AudioRecorder: React.FC = () => {
           <span className="text-xs font-bold shrink-0">{t('Length', 'المدة')}</span>
           <div className="flex gap-1.5" role="radiogroup" aria-label={t('Recording length', 'مدة التسجيل')}>
             {lengths.map((n) => (
-              <button key={n} type="button" role="radio" aria-checked={limit === n} disabled={recording} onClick={() => setLimit(n)} className={`px-3 py-1 rounded-full text-xs font-bold border ${limit === n ? 'bg-[#D9F0EA] border-[#0F766E] border-[1.5px] text-[#0B4F49]' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E]'}`}>{n} s</button>
+              <button key={n} type="button" role="radio" aria-checked={limit === n} disabled={recording} onClick={() => setLimit(n)} className={`px-3 py-1 rounded-full text-xs font-bold border transition ${limit === n ? 'bg-[#4F46E5] border-[#4F46E5] text-white shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#B9B5D6]'}`}>{n} s</button>
             ))}
           </div>
         </div>

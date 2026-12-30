@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ApprovedTemplates } from '../common/ApprovedTemplates';
 import { SupervisorFeedbackCard } from '../common/SupervisorFeedbackCard';
 import { MedicalRecordsPanel } from '../medical/MedicalRecords';
@@ -22,7 +23,8 @@ import {
   CheckCircle2,
   ShieldAlert,
   Lightbulb,
-  Filter
+  Filter,
+  X
 } from 'lucide-react';
 
 type ResultKind = ObservationRecord['result'];
@@ -116,6 +118,7 @@ export const TeacherPortal: React.FC = () => {
   const [studentFilter, setStudentFilter] = useState<string>('all');
   const [resultFilter, setResultFilter] = useState<string>('all');
   const [shareObs, setShareObs] = useState<ObservationRecord | null>(null);
+  const [familySection, setFamilySection] = useState<'chat' | 'home' | 'records'>('chat');
 
   // Voice dictation for hands-free teacher observation notes
   const voice = useVoiceDictation({
@@ -209,35 +212,60 @@ export const TeacherPortal: React.FC = () => {
   /* ---------------------------------------------------- */
   /* TAB 1: RECORD AN ACTIVITY (4-Tap + Desktop Grid)     */
   /* ---------------------------------------------------- */
-  const renderRecordActivityTab = () => (
-    <div className="space-y-5 pb-28 md:pb-12 animate-in fade-in">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white mb-1">
-            {isAr ? 'تسجيل نشاط مدرسي' : 'Record an activity'}
-          </h2>
-          <p className="text-sm text-[#6B6785] dark:text-[#A5A0C2]">
-            {isAr ? 'طالب ← هدف ← نشاط ← ملاحظة' : 'Student → Goal → Activity → Observation'}
-          </p>
+  const renderRecordActivityTab = () => {
+    const todayStr = new Date().toDateString();
+    const todayLogs = observations.filter((o) => o.at && new Date(o.at).toDateString() === todayStr).length;
+    return (
+    <div className="space-y-4 pb-28 md:pb-12 animate-in fade-in">
+      {/* Executive Classroom Hero Card (matching Super Admin & Parent) */}
+      <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#4F46E5] via-[#4338CA] to-[#312E81] text-white p-5 sm:p-6 shadow-md">
+        <div className="absolute -top-12 -end-12 w-40 h-40 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+        <div className="relative flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold tracking-wide backdrop-blur-xs">
+              <Sparkles className="w-3 h-3" />
+              {t('Classroom Inclusion', 'الدمج الصفي')}
+            </span>
+            <h2 className="font-heading text-[22px] sm:text-[26px] leading-tight font-extrabold tracking-tight">
+              {isAr ? 'تسجيل نشاط مدرسي' : 'Record an activity'}
+            </h2>
+            <p className="text-xs sm:text-[13px] text-indigo-100/90 leading-relaxed">
+              {isAr ? 'طالب ← هدف ← نشاط ← ملاحظة' : 'Student → Goal → Activity → Observation'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddGoal(true)}
+            className="px-3.5 py-2 rounded-2xl bg-white text-[#4338CA] hover:bg-indigo-50 text-xs font-extrabold flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0"
+            data-testid="teacher-add-goal-btn"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t('New goal', 'هدف جديد')}</span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddGoal(true)}
-          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
-          data-testid="teacher-add-goal-btn"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t('New classroom goal', 'هدف صفي جديد')}</span>
-        </button>
-      </div>
+
+        {/* 3 Frosted Classroom KPI Pills */}
+        <div className="relative grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/15 text-center">
+          {[
+            { n: childrenList.length, l: t('Students', 'الطلاب') },
+            { n: todayLogs, l: t('Logged today', 'سُجّل اليوم') },
+            { n: childTargets.length, l: t('Active goals', 'أهداف نشطة') },
+          ].map((x) => (
+            <div key={x.l} className="rounded-2xl bg-white/12 backdrop-blur-xs px-2 py-2.5">
+              <span className="font-heading font-extrabold text-lg sm:text-xl leading-none tabular-nums block">{x.n}</span>
+              <span className="text-[10.5px] text-indigo-100/90 font-medium mt-1 block truncate">{x.l}</span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Desktop 2-Column Layout: Left = 4-Tap Recorder, Right = Classroom Accommodations & Generalization Passport */}
-      <div className="space-y-5 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 items-start">
+      <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-12 md:gap-6 items-start">
         {/* Left Column (7 cols on desktop): Fast 4-Tap Activity Recorder */}
         <div className="space-y-4 md:col-span-7">
           {/* Student Selector Strip */}
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-4 shadow-card space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-[#10B981] dark:text-emerald-400 block">
+          <div className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 shadow-card space-y-2.5">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
               {t('1. Student in Class', '١. الطالب')}
             </label>
             <div className="flex flex-wrap gap-2">
@@ -248,10 +276,10 @@ export const TeacherPortal: React.FC = () => {
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedChildId(c.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-2 ${
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition flex items-center gap-2 active:scale-95 ${
                       active
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : 'bg-[#FAF6F0] dark:bg-[#252044] text-[#1F1B3A] dark:text-gray-200 border-[#E8E2D9] dark:border-[#38325E]'
+                        ? 'bg-[#4F46E5] text-white border-[#4F46E5] shadow-xs'
+                        : 'bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-gray-200 border-[#EAE5DC] dark:border-[#2E294D]'
                     }`}
                   >
                     <span>{c.name}</span>
@@ -262,13 +290,13 @@ export const TeacherPortal: React.FC = () => {
           </div>
 
           {/* Goal Field */}
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-2">
+          <div className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-[#10B981] dark:text-emerald-400 block">
-                {isAr ? 'الهدف التعليمي / السلوكي' : 'Goal'}
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
+                {isAr ? '٢. الهدف التعليمي / السلوكي' : '2. Goal'}
               </label>
               {matchedClinicalTarget && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950 text-[#4F46E5] dark:text-indigo-300">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC]">
                   {t(`Linked to ${matchedClinicalTarget.discipline.toUpperCase()} goal (${matchedClinicalTarget.currentPerformance}%)`, 'مرتبط بهدف إكلينيكي')}
                 </span>
               )}
@@ -277,10 +305,10 @@ export const TeacherPortal: React.FC = () => {
               aria-label="Goal"
               value={selectedGoal}
               onChange={(e) => setSelectedGoal(e.target.value)}
-              className="w-full text-sm font-semibold text-[#1F1B3A] dark:text-white bg-transparent outline-hidden cursor-pointer"
+              className="w-full text-sm font-semibold text-[#17152B] dark:text-white bg-transparent outline-hidden cursor-pointer"
             >
               {goalsList.map((g) => (
-                <option key={g} value={g} className="bg-white dark:bg-[#1F1B3A] text-[#1F1B3A] dark:text-white">
+                <option key={g} value={g} className="bg-white dark:bg-[#1B1833] text-[#17152B] dark:text-white">
                   {g}
                 </option>
               ))}
@@ -291,7 +319,7 @@ export const TeacherPortal: React.FC = () => {
                   type="checkbox"
                   checked={syncToClinicalGoal}
                   onChange={(e) => setSyncToClinicalGoal(e.target.checked)}
-                  className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                  className="rounded border-gray-300 text-[#4F46E5] focus:ring-[#4F46E5]"
                 />
                 <span>
                   {t(
@@ -304,16 +332,16 @@ export const TeacherPortal: React.FC = () => {
           </div>
 
           {/* Activity Field + Quick Lesson Chips */}
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-2.5">
-            <label className="text-xs font-semibold uppercase tracking-wider text-[#10B981] dark:text-emerald-400 block">
-              {isAr ? 'النشاط الدراسي' : 'Activity'}
+          <div className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-2.5">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
+              {isAr ? '٣. النشاط الدراسي' : '3. Activity'}
             </label>
             <input
               type="text"
               value={activityText}
               onChange={(e) => setActivityText(e.target.value)}
               placeholder="e.g. Science: parts of a plant"
-              className="w-full text-sm font-semibold text-[#1F1B3A] dark:text-white bg-transparent outline-hidden border-b border-[#E8E2D9] dark:border-[#38325E] pb-1.5"
+              className="w-full text-sm font-semibold text-[#17152B] dark:text-white bg-transparent outline-hidden border-b border-[#EAE5DC] dark:border-[#2E294D] focus:border-[#4F46E5] pb-1.5 transition"
             />
             <div className="flex flex-wrap gap-1.5 pt-1">
               {QUICK_ACTIVITIES.map((act) => (
@@ -321,10 +349,10 @@ export const TeacherPortal: React.FC = () => {
                   key={act}
                   type="button"
                   onClick={() => setActivityText(act)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
                     activityText === act
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-700 dark:text-emerald-300 font-semibold'
-                      : 'bg-[#FAF6F0] dark:bg-[#252044] border-[#E8E2D9] dark:border-[#38325E] text-[#6B6785] dark:text-gray-300 hover:border-emerald-300'
+                      ? 'bg-[#EEF2FF] dark:bg-[#272252] border-[#4F46E5]/50 text-[#4F46E5] dark:text-[#A5B4FC]'
+                      : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-gray-300 hover:border-[#4F46E5]/40'
                   }`}
                 >
                   {act}
@@ -387,16 +415,16 @@ export const TeacherPortal: React.FC = () => {
           </div>
 
           {/* Observation (optional) + Live Voice Dictation & Quick Chips */}
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-2.5">
+          <div className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-[#6B6785] dark:text-[#8E8AAB]">
-                {isAr ? 'ملاحظة المعلم (اختياري)' : 'Observation (optional)'}
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC]">
+                {isAr ? '٤. ملاحظة المعلم (اختياري)' : '4. Observation (optional)'}
               </label>
               <div className="flex items-center gap-2">
                 {!isServerMode && <button
                   type="button"
                   onClick={() => showNotification('Quick classroom photo attached')}
-                  className="p-1.5 rounded-lg text-[#6B6785] hover:text-[#10B981] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                  className="p-1.5 rounded-lg text-[#6B6785] hover:text-[#4F46E5] hover:bg-[#EEF2FF] dark:hover:bg-[#272252] transition"
                   title="Attach photo"
                 >
                   <Camera className="w-4 h-4" />
@@ -411,10 +439,10 @@ export const TeacherPortal: React.FC = () => {
                     if (dictatingObs) stopDictation();
                     else startDictation('teacher-obs', observationNote, setObservationNote);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
+                  className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 transition ${
                     dictatingObs
                       ? 'bg-rose-500 text-white animate-pulse'
-                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                      : 'bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] hover:bg-[#E0E7FF]'
                   }`}
                   title="Voice dictation"
                 >
@@ -429,7 +457,7 @@ export const TeacherPortal: React.FC = () => {
               onChange={(e) => setObservationNote(e.target.value)}
               placeholder="e.g. Answered 4 of 5 questions on their own"
               rows={3}
-              className="w-full text-xs p-3 rounded-xl border border-[#E8E2D9] dark:border-[#38325E] bg-[#FAF6F0] dark:bg-[#252044] text-[#1F1B3A] dark:text-white outline-hidden resize-none"
+              className="w-full text-xs p-3 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-hidden focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/15 resize-none transition"
             />
             <div className="flex flex-wrap gap-1.5">
               {QUICK_OBSERVATION_CHIPS.map((chip) => (
@@ -441,7 +469,7 @@ export const TeacherPortal: React.FC = () => {
                       prev.trim() ? `${prev.trim().replace(/\.$/, '')}. ${chip}.` : `${chip}.`
                     )
                   }
-                  className="px-2.5 py-1 rounded-full text-[11px] bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] text-[#6B6785] dark:text-gray-300 hover:border-emerald-400 transition"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-gray-300 hover:border-[#4F46E5]/50 hover:text-[#4F46E5] transition"
                 >
                   + {chip}
                 </button>
@@ -449,14 +477,14 @@ export const TeacherPortal: React.FC = () => {
             </div>
           </div>
 
-          {/* Save Button matching PDF 2 Page 5 */}
+          {/* Save Button */}
           <button
             type="button"
             onClick={handleSaveObservation}
-            className="w-full py-4 rounded-2xl bg-[#1B9E6B] hover:bg-[#147952] text-white font-heading font-semibold text-base shadow-warm flex items-center justify-center gap-2 active:scale-98 transition"
+            className="w-full py-3.5 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white font-heading font-bold text-sm sm:text-base shadow-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
           >
-            <Save className="w-5 h-5" />
-            <span>Save</span>
+            <Save className="w-4.5 h-4.5" />
+            <span>{t('Save observation', 'حفظ الملاحظة')}</span>
           </button>
         </div>
 
@@ -464,26 +492,32 @@ export const TeacherPortal: React.FC = () => {
         <div className="space-y-4 md:col-span-5">
           {/* Student Classroom Passport */}
           <div
-            className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3"
+            className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3"
             data-testid="classroom-passport"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                {activeChild.avatar && <img
-                  src={activeChild.avatar}
-                  alt={activeChild.name}
-                  className="w-10 h-10 rounded-full object-cover border border-emerald-200"
-                />}
-                <div>
-                  <h3 className="font-heading font-bold text-sm text-[#1F1B3A] dark:text-white">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeChild.avatar ? (
+                  <img
+                    src={activeChild.avatar}
+                    alt={activeChild.name}
+                    className="w-10 h-10 rounded-2xl object-cover border border-[#EAE5DC] shrink-0"
+                  />
+                ) : (
+                  <span className="w-10 h-10 rounded-2xl bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] font-heading font-extrabold text-sm flex items-center justify-center shrink-0">
+                    {(activeChild.name.trim()[0] ?? '?').toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-heading font-bold text-sm text-[#17152B] dark:text-white truncate">
                     {activeChild.name} · {t('Classroom Passport', 'بطاقة التسهيلات الصفية')}
                   </h3>
-                  <p className="text-[11px] text-[#6B6785]">
-                    {[activeChild.school, activeChild.classroom].filter(Boolean).join(' · ')}
+                  <p className="text-[11px] text-[#6B6785] truncate">
+                    {[activeChild.school, activeChild.classroom].filter(Boolean).join(' · ') || t('Active classroom profile', 'ملف الفصل النشط')}
                   </p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] shrink-0">
                 {t('Generalization Bridge', 'جسر التعميم')}
               </span>
             </div>
@@ -532,19 +566,19 @@ export const TeacherPortal: React.FC = () => {
                     key={g.id}
                     type="button"
                     onClick={() => setSelectedGoal(g.name)}
-                    className={`w-full text-left rtl:text-right p-2.5 rounded-xl border text-xs transition flex items-center justify-between gap-2 ${
+                    className={`w-full text-left rtl:text-right p-2.5 rounded-2xl border text-xs transition flex items-center justify-between gap-2 ${
                       selectedGoal === g.name
-                        ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40'
-                        : 'border-[#E8E2D9] dark:border-[#38325E] bg-[#FAF6F0]/60 dark:bg-[#252044]/60 hover:border-emerald-300'
+                        ? 'border-[#4F46E5] bg-[#EEF2FF]/80 dark:bg-[#272252]'
+                        : 'border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5]/80 dark:bg-[#231F3D]/70 hover:border-[#4F46E5]/40'
                     }`}
                   >
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-300 block">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
                         {g.discipline} · {g.domain}
                       </span>
-                      <span className="font-semibold text-[#1F1B3A] dark:text-white truncate block">{g.name}</span>
+                      <span className="font-semibold text-[#17152B] dark:text-white truncate block">{g.name}</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] shrink-0">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] tabular-nums shrink-0">
                       {g.currentPerformance}%
                     </span>
                   </button>
@@ -555,37 +589,53 @@ export const TeacherPortal: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Classroom Goal Modal */}
-      {showAddGoal && (
+      {/* Add Classroom Goal Modal (portaled above bottom tab bar) */}
+      {showAddGoal && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-end md:items-center justify-center md:p-6"
+          className="fixed inset-0 z-[80] bg-[#141129]/60 backdrop-blur-[2px] flex items-end md:items-center justify-center md:p-6"
           onClick={() => setShowAddGoal(false)}
           role="dialog"
           aria-modal="true"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#1F1B3A] w-full md:max-w-lg rounded-t-3xl md:rounded-3xl shadow-float p-5 md:p-6 space-y-3"
+            className="bg-white dark:bg-[#1B1833] w-full md:max-w-lg rounded-t-[28px] md:rounded-[28px] shadow-float border border-[#EAE5DC] dark:border-[#2E294D] overflow-hidden flex flex-col max-h-[88dvh]"
           >
-            <h3 className="font-heading font-bold text-base text-[#1F1B3A] dark:text-white">
-              {t(`New Classroom Goal for ${activeChild.name}`, `هدف صفي جديد لـ ${activeChild.name}`)}
-            </h3>
-            <form onSubmit={handleCreateClassroomGoal} className="space-y-3">
+            <div className="md:hidden pt-2.5 pb-1 flex justify-center">
+              <span className="w-10 h-1 rounded-full bg-[#D9D3C7] dark:bg-[#3A355B]" />
+            </div>
+            <div className="px-5 pt-3 pb-3.5 border-b border-[#EFECE6] dark:border-[#2E294D] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="font-heading font-extrabold text-base text-[#17152B] dark:text-white truncate">
+                  {t(`New Classroom Goal`, `هدف صفي جديد`)}
+                </h3>
+                <p className="text-xs text-[#6B6785] dark:text-[#9D99B8] truncate">{activeChild.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddGoal(false)}
+                aria-label={t('Close', 'إغلاق')}
+                className="w-9 h-9 rounded-2xl bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] flex items-center justify-center shrink-0 hover:bg-[#E0E7FF] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateClassroomGoal} className="p-5 space-y-3.5 overflow-y-auto">
               <label className="block">
-                <span className="text-xs font-bold block mb-1">{t('Goal Title', 'عنوان الهدف الصفي')}</span>
+                <span className="text-xs font-bold text-[#17152B] dark:text-white block mb-1.5">{t('Goal Title', 'عنوان الهدف الصفي')}</span>
                 <input
                   value={newGoalName}
                   onChange={(e) => setNewGoalName(e.target.value)}
                   placeholder="e.g. Raises hand and waits to be called during group lesson"
-                  className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-[#E2E6EA] dark:border-[#38325E] bg-[#F8FAFC] dark:bg-[#252044] outline-none"
+                  className="w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/15 transition"
                 />
               </label>
               <label className="block">
-                <span className="text-xs font-bold block mb-1">{t('Classroom Area', 'المجال الصفي')}</span>
+                <span className="text-xs font-bold text-[#17152B] dark:text-white block mb-1.5">{t('Classroom Area', 'المجال الصفي')}</span>
                 <select
                   value={newGoalDomain}
                   onChange={(e) => setNewGoalDomain(e.target.value)}
-                  className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-[#E2E6EA] dark:border-[#38325E] bg-[#F8FAFC] dark:bg-[#252044] outline-none"
+                  className="w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/15 transition"
                 >
                   <option value="Classroom Participation">Classroom Participation</option>
                   <option value="Peer Social Interaction">Peer Social Interaction</option>
@@ -595,36 +645,38 @@ export const TeacherPortal: React.FC = () => {
                 </select>
               </label>
               <label className="block">
-                <span className="text-xs font-bold block mb-1">{t('What it looks like in class (optional)', 'وصف السلوك المتوقع في الفصل')}</span>
+                <span className="text-xs font-bold text-[#17152B] dark:text-white block mb-1.5">{t('What it looks like in class (optional)', 'وصف السلوك المتوقع في الفصل')}</span>
                 <textarea
                   rows={3}
                   value={newGoalDef}
                   onChange={(e) => setNewGoalDef(e.target.value)}
                   placeholder="e.g. Given a group question in a class of 15+ peers, the student raises their hand and waits 3 seconds."
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-[#E2E6EA] dark:border-[#38325E] bg-[#F8FAFC] dark:bg-[#252044] outline-none"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/15 transition resize-none"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-2 gap-2.5 pt-2 pb-[env(safe-area-inset-bottom)]">
                 <button
                   type="button"
                   onClick={() => setShowAddGoal(false)}
-                  className="py-2.5 rounded-xl border border-[#E8E2D9] dark:border-[#38325E] text-xs font-bold"
+                  className="py-3 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-xs font-bold text-[#5C5975] dark:text-gray-200 hover:bg-[#FAF8F5] transition"
                 >
                   {t('Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
-                  className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                  className="py-3 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold shadow-sm transition"
                 >
                   {t('Save Classroom Goal', 'حفظ الهدف الصفي')}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
-  );
+    );
+  };
 
   /* ---------------------------------------------------- */
   /* TAB 2: STUDENTS (Real Roster & Generalization Stats) */
@@ -632,14 +684,27 @@ export const TeacherPortal: React.FC = () => {
   const renderStudentsTab = () => (
     <div className="space-y-4 pb-28 md:pb-12 animate-in fade-in">
       <div>
-        <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white">
+        <h2 className="font-heading text-[24px] sm:text-[26px] leading-tight font-extrabold text-[#17152B] dark:text-white tracking-tight">
           {isAr ? 'طلاب الفصل' : 'Classroom Students'}
         </h2>
-        <p className="text-xs text-[#6B6785]">
+        <p className="text-xs sm:text-sm text-[#6B6785] dark:text-[#9D99B8] mt-1">
           {isAr
             ? 'المتابعة الأسبوعية للأهداف الصفية ونسبة الاستقلالية في الفصل'
             : 'Classroom inclusion, generalization independence & weekly progress across your roster'}
         </p>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {[
+          { n: childrenList.length, l: t('Students', 'الطلاب'), tone: 'text-[#4F46E5] dark:text-[#A5B4FC]' },
+          { n: targets.filter((g) => g.approvalStatus !== 'rejected').length, l: t('Active goals', 'أهداف نشطة'), tone: 'text-teal-600 dark:text-teal-300' },
+          { n: observations.length, l: t('Logs saved', 'ملاحظات مسجلة'), tone: 'text-emerald-600 dark:text-emerald-300' },
+        ].map((s) => (
+          <div key={s.l} className="rounded-2xl bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] p-3 shadow-card">
+            <span className={`font-heading font-extrabold text-xl tabular-nums block ${s.tone}`}>{s.n}</span>
+            <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8] mt-0.5 block truncate">{s.l}</span>
+          </div>
+        ))}
       </div>
 
       <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4">
@@ -663,22 +728,28 @@ export const TeacherPortal: React.FC = () => {
           return (
             <div
               key={st.id}
-              className={`bg-white dark:bg-[#1F1B3A] border-2 rounded-[20px] p-4 shadow-card space-y-3 transition ${
+              className={`bg-white dark:bg-[#1B1833] border-2 rounded-[22px] p-4 shadow-card space-y-3 transition ${
                 isCurrent
-                  ? 'border-emerald-500'
-                  : 'border-[#E8E2D9] dark:border-[#38325E]'
+                  ? 'border-[#4F46E5]'
+                  : 'border-[#EAE5DC] dark:border-[#2E294D]'
               }`}
               data-testid="teacher-student-card"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  {st.avatar && <img
-                    src={st.avatar}
-                    alt={st.name}
-                    className="w-11 h-11 rounded-full object-cover border border-emerald-200 shrink-0"
-                  />}
+                  {st.avatar ? (
+                    <img
+                      src={st.avatar}
+                      alt={st.name}
+                      className="w-11 h-11 rounded-2xl object-cover border border-[#EAE5DC] shrink-0"
+                    />
+                  ) : (
+                    <span className="w-11 h-11 rounded-2xl bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] font-heading font-extrabold text-base flex items-center justify-center shrink-0">
+                      {(st.name.trim()[0] ?? '?').toUpperCase()}
+                    </span>
+                  )}
                   <div className="min-w-0">
-                    <h4 className="font-heading font-bold text-sm text-[#1F1B3A] dark:text-white truncate">
+                    <h4 className="font-heading font-bold text-sm text-[#17152B] dark:text-white truncate">
                       {st.name}
                     </h4>
                     <p className="text-[11px] text-[#6B6785] truncate">
@@ -686,34 +757,34 @@ export const TeacherPortal: React.FC = () => {
                     </p>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 px-2.5 py-1 rounded-full shrink-0">
+                <span className="text-xs font-bold text-[#4F46E5] dark:text-[#A5B4FC] bg-[#EEF2FF] dark:bg-[#272252] px-2.5 py-1 rounded-full shrink-0 tabular-nums">
                   {indepPercent !== null ? `${indepPercent}% Indep` : t('No data yet', 'لا بيانات بعد')}
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-[#FAF6F0] dark:bg-[#252044] text-xs space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#10B981] block">
+              <div className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE6] dark:border-[#2E294D] text-xs space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
                   {t('Focus Classroom Goal', 'الهدف الصفي الحالي')}
                 </span>
-                <p className="font-semibold text-[#1F1B3A] dark:text-white truncate">{primaryGoal}</p>
+                <p className="font-semibold text-[#17152B] dark:text-white truncate">{primaryGoal}</p>
               </div>
 
               {/* Outcome Breakdown Pills */}
               <div className="grid grid-cols-4 gap-1.5 text-center text-[10px]">
-                <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300">
-                  <b className="block text-xs">{indepCount}</b>
+                <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300">
+                  <b className="block text-xs tabular-nums">{indepCount}</b>
                   <span>Indep</span>
                 </div>
-                <div className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300">
-                  <b className="block text-xs">{partialCount}</b>
+                <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300">
+                  <b className="block text-xs tabular-nums">{partialCount}</b>
                   <span>Partial</span>
                 </div>
-                <div className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
-                  <b className="block text-xs">{helpCount}</b>
+                <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300">
+                  <b className="block text-xs tabular-nums">{helpCount}</b>
                   <span>Help</span>
                 </div>
-                <div className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300">
-                  <b className="block text-xs">{notCount}</b>
+                <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300">
+                  <b className="block text-xs tabular-nums">{notCount}</b>
                   <span>Not yet</span>
                 </div>
               </div>
@@ -725,7 +796,7 @@ export const TeacherPortal: React.FC = () => {
                     setSelectedChildId(st.id);
                     setActiveTab('Today');
                   }}
-                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
+                  className="flex-1 py-2.5 px-3 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold shadow-xs transition"
                 >
                   {t('Record Activity', 'تسجيل نشاط')}
                 </button>
@@ -736,7 +807,7 @@ export const TeacherPortal: React.FC = () => {
                     setStudentFilter(st.id);
                     setActiveTab('Notes');
                   }}
-                  className="py-2 px-3 rounded-xl border border-[#E8E2D9] dark:border-[#38325E] text-xs font-semibold hover:border-emerald-500 transition"
+                  className="py-2.5 px-3.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-xs font-bold text-[#17152B] dark:text-gray-200 hover:border-[#4F46E5] hover:text-[#4F46E5] transition"
                 >
                   {t('Logs', 'السجل')} ({stObs.length})
                 </button>
@@ -763,22 +834,22 @@ export const TeacherPortal: React.FC = () => {
         <ApprovedTemplates />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white">
+            <h2 className="font-heading text-[24px] sm:text-[26px] leading-tight font-extrabold text-[#17152B] dark:text-white tracking-tight">
               {t('Classroom Logs', 'سجل الملاحظات الصفية')}
             </h2>
-            <p className="text-xs text-[#6B6785]">
+            <p className="text-xs sm:text-sm text-[#6B6785] dark:text-[#9D99B8] mt-1">
               {t(
                 'Shared observations visible to parents and the clinical therapy team',
                 'الملاحظات الصفية المشتركة مع الأسرة والفريق الإكلينيكي'
               )}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label="Filter by student"
               value={studentFilter}
               onChange={(e) => setStudentFilter(e.target.value)}
-              className="text-xs px-3 py-2 rounded-xl border border-[#E8E2D9] dark:border-[#38325E] bg-white dark:bg-[#1F1B3A]"
+              className="text-xs font-semibold px-3 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-white dark:bg-[#1B1833] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5]"
             >
               <option value="all">{t('All students', 'جميع الطلاب')}</option>
               {childrenList.map((c) => (
@@ -791,7 +862,7 @@ export const TeacherPortal: React.FC = () => {
               aria-label="Filter by outcome"
               value={resultFilter}
               onChange={(e) => setResultFilter(e.target.value)}
-              className="text-xs px-3 py-2 rounded-xl border border-[#E8E2D9] dark:border-[#38325E] bg-white dark:bg-[#1F1B3A]"
+              className="text-xs font-semibold px-3 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-white dark:bg-[#1B1833] text-[#17152B] dark:text-white outline-none focus:border-[#4F46E5]"
             >
               <option value="all">{t('All outcomes', 'جميع النتائج')}</option>
               <option value="Completed independently">Completed independently</option>
@@ -806,42 +877,44 @@ export const TeacherPortal: React.FC = () => {
           {filtered.map((obs) => (
             <div
               key={obs.id}
-              className="p-4 rounded-2xl bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] shadow-card space-y-2 flex flex-col justify-between"
+              className="p-4 rounded-[22px] bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] shadow-card space-y-2.5 flex flex-col justify-between"
             >
-              <div className="space-y-1.5">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-[#10B981]">
+              <div className="space-y-2">
+                <div className="flex justify-between items-start gap-2 text-xs">
+                  <span className="font-bold text-[#4F46E5] dark:text-[#A5B4FC]">
                     {obs.studentName} · {obs.activity}
                   </span>
-                  <span className="text-[#6B6785]">{obs.timestamp}</span>
+                  <span className="text-[11px] text-[#6B6785] shrink-0">{obs.timestamp}</span>
                 </div>
-                <p className="text-sm font-semibold text-[#1F1B3A] dark:text-white">
-                  {obs.goal} •{' '}
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-[#17152B] dark:text-white">{obs.goal}</p>
                   <span
-                    className={
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
                       obs.result === 'Completed independently'
-                        ? 'text-emerald-600'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                         : obs.result === 'Needed help'
-                        ? 'text-amber-600'
+                        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                         : obs.result === 'Partially completed'
-                        ? 'text-indigo-600'
-                        : 'text-rose-600'
-                    }
+                        ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    }`}
                   >
                     {obs.result}
                   </span>
-                </p>
+                </div>
                 {obs.observation && (
-                  <p className="text-xs text-[#6B6785] dark:text-gray-300">"{obs.observation}"</p>
+                  <p className="text-xs text-[#5C5975] dark:text-gray-300 bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE6] dark:border-[#2E294D] rounded-2xl px-3 py-2 leading-relaxed">
+                    "{obs.observation}"
+                  </p>
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-[#E8E2D9]/60 dark:border-[#38325E]/60 text-[11px] text-[#6B6785]">
-                <span>{obs.teacherName}</span>
+              <div className="flex items-center justify-between pt-2.5 border-t border-[#EFECE6] dark:border-[#2E294D] text-[11px] text-[#6B6785]">
+                <span className="font-medium">{obs.teacherName}</span>
                 <button
                   type="button"
                   onClick={() => setShareObs(obs)}
-                  className="inline-flex items-center gap-1 font-bold text-[#10B981] hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-[#4F46E5] dark:text-[#A5B4FC] hover:underline"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span>{t('Share with care team', 'مشاركة مع الفريق')}</span>
@@ -875,26 +948,39 @@ export const TeacherPortal: React.FC = () => {
   /* TAB 4: FAMILY (Two-way Parent Chat & Home Alignment) */
   /* ---------------------------------------------------- */
   const renderFamilyTab = () => (
-    <div className="space-y-6 pb-28 md:pb-12 animate-in fade-in">
-      <div>
-        <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white">
+    <div className={`animate-in fade-in ${familySection === 'chat' ? 'space-y-2.5 pb-[68px] md:pb-8' : 'space-y-4 pb-28 md:pb-12'}`}>
+      <div className={familySection === 'chat' ? 'hidden md:block' : 'block'}>
+        <h2 className="font-heading text-[22px] sm:text-[26px] leading-tight font-extrabold text-[#17152B] dark:text-white tracking-tight">
           {t('School–Home Bridge', 'التواصل بين المدرسة والمنزل')}
         </h2>
-        <p className="text-xs text-[#6B6785]">
+        <p className="text-xs sm:text-sm text-[#6B6785] dark:text-[#9D99B8] mt-1">
           {t(
             `Coordinate classroom wins and home practice with ${activeChild.name}'s parents`,
             `تنسيق التقدم الصفي والتدريب المنزلي مع أسرة ${activeChild.name}`
           )}
         </p>
       </div>
-      <div className="space-y-6 md:space-y-0 md:grid md:grid-cols-2 md:gap-6 items-start">
-        <ParentChat />
-        <HomeTasksManager />
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#EFECE5] dark:bg-[#231F3D]" role="tablist">
+        {([
+          { id: 'chat' as const, en: 'Parent chat', ar: 'محادثة الأسرة' },
+          { id: 'home' as const, en: 'Home tasks', ar: 'مهام المنزل' },
+          { id: 'records' as const, en: 'Medical', ar: 'السجلات الطبية' },
+        ]).map((it) => (
+          <button
+            key={it.id}
+            type="button"
+            role="tab"
+            aria-selected={familySection === it.id}
+            onClick={() => setFamilySection(it.id)}
+            className={`py-2 rounded-xl text-xs sm:text-sm font-bold transition ${familySection === it.id ? 'bg-white dark:bg-[#1B1833] shadow-xs text-[#4F46E5] dark:text-[#A5B4FC]' : 'text-[#5C5975] dark:text-[#A9A5C7]'}`}
+          >
+            {t(it.en, it.ar)}
+          </button>
+        ))}
       </div>
-      <div>
-        <h3 className="font-heading text-lg font-bold text-[#1F1B3A] dark:text-white mb-2">{t('Medical records shared by the family', 'السجلات الطبية التي شاركتها الأسرة')}</h3>
-        <MedicalRecordsPanel mode="staff" embedded />
-      </div>
+      {familySection === 'chat' && <ParentChat />}
+      {familySection === 'home' && <HomeTasksManager />}
+      {familySection === 'records' && <MedicalRecordsPanel mode="staff" embedded />}
     </div>
   );
 

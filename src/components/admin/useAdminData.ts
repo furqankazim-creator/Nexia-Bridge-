@@ -16,6 +16,8 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
   const [seatsUsed, setSeatsUsed] = useState(0);
   const [canEditSettings, setCanEdit] = useState(false);
   const [staffSetupEmail, setStaffSetupEmail] = useState(false);
+  const [emailReady, setEmailReady] = useState(false);
+  const [securityDefaults, setSecurityDefaults] = useState<{ emailVerification: boolean; twoStep: 'off' | 'staff' | 'all' }>({ emailVerification: false, twoStep: 'off' });
   const [matrix, setMatrix] = useState<MatrixRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +28,7 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
     setError('');
     try {
       const [u, c, ce, inv, a, m, st] = await Promise.all([api.users(), api.children(), api.centers(), api.invoices(), api.audit(100), api.access(), api.settings()]);
-      setStaffSetupEmail(!!st.staffSetupEmail);
+      setStaffSetupEmail(!!st.staffSetupEmail); setEmailReady(!!st.emailReady); if (st.securityDefaults) setSecurityDefaults(st.securityDefaults);
       setSettings(st.settings); setSeatsUsed(st.seatsUsed); setCanEdit(st.canEdit);
       setUsers(u); setKids(c); setCenters(ce); setInvoices(inv.invoices); setTotals(inv.totals); setEvents(a); setMatrix(m as MatrixRow[]);
     } catch (e) {
@@ -44,6 +46,6 @@ export function useAdminData(api: AdminApi, notify: (m: string) => void) {
     try { await fn(); notify(tr(ok)); await refresh(); return true; } catch (e) { notify(tr(e instanceof Error ? e.message : 'Failed.')); return false; } finally { setBusy(false); }
   }, [notify, refresh]);
 
-  return { api, settings, seatsUsed, canEditSettings, staffSetupEmail, users, kids, centers, invoices, totals, events, matrix, loading, error, busy, refresh, run };
+  return { api, settings, seatsUsed, canEditSettings, staffSetupEmail, emailReady, securityDefaults, users, kids, centers, invoices, totals, events, matrix, loading, error, busy, refresh, run };
 }
 export type AdminData = ReturnType<typeof useAdminData>;

@@ -1,4 +1,5 @@
 import { api, type ChildProfile, type PublicOrg } from '../api/client';
+import { listenToPhone } from '../utils/phoneBridge';
 import { arabicFor, setUiLanguage, tr } from '../i18n/tr';
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import confetti from 'canvas-confetti';
@@ -15,6 +16,7 @@ import {
   AuditEvent, 
   MessageItem, 
   MessageAttachment,
+  MessageQuote,
   ObservationRecord,
   ChatContact,
   AppNotification,
@@ -25,6 +27,8 @@ import {
   BipPlan,
   Reinforcer,
   HomeTask,
+  HomePracticeLog,
+  PracticeRating,
   MedicalRecord,
   ReadMark,
   WeeklyQuestionSet,
@@ -43,6 +47,11 @@ import { useSupervision, type SupervisionApi } from './useSupervision';
 import { demoAbc, demoHomeTasks, demoSessions } from '../data/demoSupervision';
 import { canRoleSee, demoMedicalRecords } from '../data/medicalCategories';
 import { deleteFile, type FileStore } from '../utils/medicalFiles';
+import { forgetChatFile } from '../utils/chatFiles';
+
+/** What a chat list or alert says for a message with no words. */
+const attachmentLabel = (a?: MessageAttachment, ar = false): string =>
+  !a ? '' : a.kind === 'audio' ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message') : a.kind === 'file' ? `📄 ${a.name || (ar ? 'مستند' : 'Document')}` : ar ? '📷 صورة' : '📷 Photo';
 import { 
   INITIAL_CHILDREN, blankChild,
   INITIAL_TARGETS, 
@@ -61,6 +70,7 @@ interface AppContextType extends SupervisionApi {
   childrenList: Child[];
   supervisedStaff: { id?: string; name: string; role: RoleType; title?: string; childIds: string[] }[];
   updateChildProfile: (childId: string, values: ChildProfile & { name: string }) => Promise<void>;
+  linkChildWithCode: (code: string) => Promise<void>;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   language: 'en' | 'ar';
@@ -99,7 +109,9 @@ interface AppContextType extends SupervisionApi {
   contacts: ChatContact[];
   activeContactId: string | null;
   setActiveContactId: (id: string | null) => void;
-  sendContactMessage: (contactId: string, text: string, goalTag?: string, attachment?: MessageAttachment, childId?: string) => void;
+  sendContactMessage: (contactId: string, text: string, goalTag?: string, attachment?: MessageAttachment, childId?: string, replyTo?: MessageQuote) => void;
+  /** Delete one of my messages for everyone (within 24 hours). Resolves to an error message, or null when done. */
+  unsendMessage: (contactId: string, messageId: string) => Promise<string | null>;
   /** Unread messages in a chat (for one child, or all the children when none is given). */
   unreadFor: (contactId: string, childId?: string) => number;
   /** How many of my latest messages in this chat the other side has not opened yet. */
@@ -159,6 +171,11 @@ interface AppContextType extends SupervisionApi {
   /** Where report files are kept (server or this browser) and the sign-in for it. */
   fileStore: FileStore;
   homeTasks: HomeTask[];
+  /** Day-by-day home practice the family logs on each task, with the therapist's replies. */
+  homePractice: HomePracticeLog[];
+  logHomePractice: (taskId: string, entry: { date: string; rating: PracticeRating; note: string; photo?: string }) => void;
+  replyHomePractice: (id: string, text: string) => void;
+  removeHomePractice: (id: string) => void;
   addHomeTask: (t: Omit<HomeTask, 'id' | 'done' | 'doneAt' | 'parentNote'>) => void;
   setHomeTaskDone: (id: string, done: boolean, parentNote?: string) => void;
   removeHomeTask: (id: string) => void;
@@ -224,6 +241,7 @@ const ABC_KEY = 'nexia.abc.v1';
 const BIPS_KEY = 'nexia.bips.v1';
 const REINFORCERS_KEY = 'nexia.reinforcers.v1';
 const HOMETASKS_KEY = 'nexia.homeTasks.v1';
+const PRACTICE_KEY = 'nexia.homePractice.v1';
 const MEDICAL_KEY = 'nexia.medical.v1';
 const WEEKLY_KEY = 'nexia.weeklyQuestions.v1';
 const SENTENCES_KEY = 'nexia.sentenceTasks.v1';
@@ -264,7 +282,7 @@ function ageFromDob(dob?: string, fallback = 0): number {
   return Math.max(0, age);
 }
 
-function applyProfileToChild(base: Child, p: ChildProfile & { name: string }): Child {
+function applyProfileToChild(base: Child, p: ChildProfile & { name: string; age?: number }): Child {
   const caregivers = p.guardianName
     ? [p.guardianRelation ? `${p.guardianName} (${p.guardianRelation})` : p.guardianName, ...base.caregivers.filter(c => !c.startsWith(p.guardianName!))]
     : base.caregivers;
@@ -277,7 +295,7 @@ function applyProfileToChild(base: Child, p: ChildProfile & { name: string }): C
     gender: p.gender ?? base.gender,
     nationalId: p.nationalId ?? base.nationalId,
     primaryLanguage: p.primaryLanguage ?? base.primaryLanguage,
-    age: p.dateOfBirth ? ageFromDob(p.dateOfBirth, base.age) : base.age,
+    age: p.dateOfBirth ? ageFromDob(p.dateOfBirth, base.age) : (p.age ?? base.age),
     diagnosis: p.diagnosis !== undefined ? p.diagnosis : base.diagnosis,
     supportLevel: p.supportLevel ?? base.supportLevel,
     medicalAlerts: p.medicalAlerts ?? base.medicalAlerts,
@@ -344,7 +362,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [role, setRoleState] = useState<RoleType | null>(serverUser?.role ?? readDemoRole());
   const [selectedChildId, setSelectedChildId] = useState<string>(serverUser ? (auth.children_[0]?.id ?? serverUser.childIds[0] ?? '') : 'child-lama');
   const [activeTab, setActiveTabState] = useState<string>(DEFAULT_TAB[serverUser?.role ?? readDemoRole() ?? 'parent']);
-  const [language, setLanguage] = useState<'en' | 'ar'>('en');
+  // A language picked on this device wins; otherwise the clinic's default language (Settings → General).
+  const LANG_KEY = 'nexia.language';
+  const savedLanguage = (): 'en' | 'ar' | null => { try { const v = localStorage.getItem(LANG_KEY); return v === 'en' || v === 'ar' ? v : null; } catch { return null; } };
+  const [language, setLanguage] = useState<'en' | 'ar'>(() => savedLanguage() ?? (isServerMode ? auth.org?.defaultLanguage : demoOrg().defaultLanguage) ?? 'en');
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [syncQueueCount, setSyncQueueCount] = useState<number>(0);
@@ -403,6 +424,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', poll);
     };
   }, [isServerMode, auth.refreshMe]);
+  const linkChildWithCode = async (code: string) => {
+    const clean = code.trim().toUpperCase();
+    if (!clean) throw new Error(language === 'ar' ? 'أدخل رمز الأسرة أولاً.' : 'Enter the family code first.');
+    if (isServerMode) {
+      await auth.joinChildByCode(clean);
+      showNotification(language === 'ar' ? 'تم ربط الطفل بحسابك بنجاح.' : 'Child linked to your account.');
+      return;
+    }
+    const { kids } = demoRoster();
+    const match = kids.find(k => !k.archived && k.inviteCode.toUpperCase() === clean);
+    if (!match) throw new Error(language === 'ar' ? 'رمز الأسرة غير صحيح.' : 'That child invite code is not valid.');
+    setSelectedChildId(match.id);
+    showNotification(language === 'ar' ? `تم التبديل إلى ${match.name}.` : `${match.name} linked and selected.`);
+  };
   const updateChildProfile = async (childId: string, values: ChildProfile & { name: string }) => {
     if (isServerMode) {
       const res = await api<{ child: ChildProfile & { id: string; name: string } }>(`/api/supervisor/children/${childId}`, {
@@ -479,11 +514,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { if (!isServerMode) saveJson(BIPS_KEY, bips); }, [bips]);
   useEffect(() => { if (!isServerMode) saveJson(REINFORCERS_KEY, reinforcers); }, [reinforcers]);
   useEffect(() => { if (!isServerMode) saveJson(HOMETASKS_KEY, homeTasks); }, [homeTasks]);
+  const [homePractice, setHomePractice] = useState<HomePracticeLog[]>(() => (isServerMode ? [] : load<HomePracticeLog[]>(PRACTICE_KEY, [])));
+  useEffect(() => { if (!isServerMode) saveJson(PRACTICE_KEY, homePractice); }, [homePractice]);
   const [allMedical, setAllMedical] = useState<MedicalRecord[]>(() => (isServerMode ? [] : loadSeeded<MedicalRecord>(MEDICAL_KEY, demoMedicalRecords('child-lama'), 'nexia.demoSeed.medical.v1')));
   useEffect(() => { if (!isServerMode) saveJson(MEDICAL_KEY, allMedical); }, [allMedical]);
   // The practice version has one device for every portal, so the sharing rule is applied here too.
   const medicalRecords = useMemo(() => allMedical.filter(r => canRoleSee(r, role)), [allMedical, role]);
   const fileStore = useMemo<FileStore>(() => ({ server: isServerMode, token: auth.token }), [isServerMode, auth.token]);
+  // Phone alerts are written in the language the person uses in the app.
+  useEffect(() => {
+    if (!isServerMode || !auth.token) return;
+    api('/api/me/prefs', { method: 'PUT', token: auth.token, body: { language } }).catch(() => {});
+  }, [isServerMode, auth.token, language]);
   const saveMedicalRecord = (r: MedicalRecord) => setAllMedical(prev => [r, ...prev.filter(x => x.id !== r.id)]);
   const removeMedicalRecord = (id: string) => {
     const gone = allMedical.find(x => x.id === id);
@@ -570,8 +612,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // Phone app: register this phone for the signed-in account's alerts, and open the screen of a tapped alert.
+  useEffect(() => {
+    if (!isServerMode || !auth.token) return;
+    let registered = '';
+    return listenToPhone(news => {
+      if (news.pushToken && news.pushToken !== registered) {
+        registered = news.pushToken;
+        api('/api/me/push-token', { method: 'POST', token: auth.token, body: { token: news.pushToken } }).catch(() => { registered = ''; });
+      }
+      const alert = news.openAlert;
+      if (alert) {
+        if (alert.childId && serverUser?.childIds.includes(alert.childId)) setSelectedChildId(alert.childId);
+        if (alert.type === 'message' && alert.contactId && role === 'parent') {
+          setActiveTabState('Messages');
+          setActiveContactId(alert.contactId);
+        } else if (alert.type === 'message' && role && !['supervisor', 'admin'].includes(role)) {
+          setActiveTabState('Family'); // a therapist's chat with the family lives on the Family tab
+        } else {
+          setIsNotificationsOpen(true);
+        }
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isServerMode, auth.token]);
+
   const toggleLanguage = () => {
-    setLanguage(prev => (prev === 'en' ? 'ar' : 'en'));
+    setLanguage(prev => {
+      const next = prev === 'en' ? 'ar' : 'en';
+      try { localStorage.setItem(LANG_KEY, next); } catch { /* private mode: the choice lasts this visit */ }
+      return next;
+    });
   };
 
   const toggleDarkMode = () => {
@@ -871,7 +942,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showNotification('Message sent to child care team.');
   };
 
-  const sendContactMessage = (contactId: string, text: string, goalTag?: string, attachment?: MessageAttachment, forChildId?: string) => {
+  const sendContactMessage = (contactId: string, text: string, goalTag?: string, attachment?: MessageAttachment, forChildId?: string, replyTo?: MessageQuote) => {
     if (role === 'parent' && !org.parentMessaging) {
       showNotification('Messaging is turned off by your administrator.');
       return;
@@ -887,6 +958,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: 'Just now',
       at: new Date().toISOString(),
       ...(attachment ? { attachment } : {}),
+      ...(replyTo ? { replyTo } : {}),
       goalTag: goalTag || 'General Progress',
       isParent: role === 'parent',
       audience: 'family',
@@ -896,7 +968,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (c.id === contactId) {
         return {
           ...c,
-          lastMessage: text || (attachment?.kind === 'audio' ? '🎤 Voice message' : '📷 Photo'),
+          lastMessage: text || attachmentLabel(attachment),
           timestamp: 'Just now',
           messages: [...c.messages, newMsg],
           // Offline demo (one device, both roles): the other side gets the unread mark.
@@ -908,6 +980,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
 
     showNotification(role === 'parent' ? 'Message sent to specialist.' : 'Message sent to parents.');
+  };
+
+  const unsendMessage = async (contactId: string, messageId: string): Promise<string | null> => {
+    const blank = (m: MessageItem): MessageItem => ({ ...m, contentEn: '', contentAr: '', attachment: undefined, replyTo: undefined, goalTag: undefined, unsent: true });
+    const msg = contactsRef.current.find(c => c.id === contactId)?.messages.find(m => m.id === messageId);
+    if (!msg) return null;
+    if (msg.at && Date.now() - Date.parse(msg.at) > 24 * 3600 * 1000) return language === 'ar' ? 'يمكن حذف الرسائل للجميع خلال ٢٤ ساعة فقط.' : 'Messages can be deleted for everyone only within 24 hours.';
+    let drop = false;
+    if (isServerMode) {
+      try {
+        await api(`/api/messages/${encodeURIComponent(messageId)}/unsend`, { method: 'POST', token: auth.token, body: {} });
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (status === 404) drop = true; // not on the server yet: take it out of the outbox instead
+        else return e instanceof Error ? e.message : 'Could not delete the message.';
+      }
+    }
+    if (msg.attachment?.fileId) forgetChatFile(fileStore, msg.attachment.fileId);
+    setContacts(prev => prev.map(c => c.id !== contactId ? c : { ...c, messages: drop ? c.messages.filter(m => m.id !== messageId) : c.messages.map(m => (m.id === messageId ? blank(m) : m)) }));
+    return null;
   };
 
   const shareSoapNote: AppContextType['shareSoapNote'] = (contactIds, { text, childName, authorName, authorRole, tag = 'SOAP Note', childId }) => {
@@ -1037,6 +1129,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setHomeTaskDone = (id: string, done: boolean, parentNote?: string) =>
     setHomeTasks(prev => prev.map(t => (t.id === id ? { ...t, done, doneAt: done ? new Date().toISOString() : null, parentNote: parentNote ?? t.parentNote } : t)));
   const removeHomeTask = (id: string) => setHomeTasks(prev => prev.filter(t => t.id !== id));
+
+  const logHomePractice: AppContextType['logHomePractice'] = (taskId, entry) => {
+    const task = homeTasks.find(t => t.id === taskId);
+    if (!task) return;
+    const id = `${taskId}:${entry.date}`;
+    const now = new Date().toISOString();
+    setHomePractice(prev => {
+      const was = prev.find(p => p.id === id);
+      const next: HomePracticeLog = { ...(was ?? {}), id, childId: task.childId, taskId, date: entry.date, rating: entry.rating, note: entry.note.trim(), by: currentUserName, at: was?.at ?? now, updatedAt: now };
+      if (entry.photo) next.photo = entry.photo; else delete next.photo;
+      return [next, ...prev.filter(p => p.id !== id)];
+    });
+    // A one-off task is finished by its check-in; repeating tasks keep going.
+    if (task.frequency === 'Once' && !task.done) setHomeTaskDone(taskId, true, entry.note.trim());
+  };
+  const replyHomePractice: AppContextType['replyHomePractice'] = (id, text) =>
+    setHomePractice(prev => prev.map(p => {
+      if (p.id !== id) return p;
+      const clean = text.trim();
+      if (!clean) { const { reply: _drop, ...rest } = p; return rest; }
+      return { ...p, reply: { text: clean, by: currentUserName, role: role ?? undefined, at: new Date().toISOString() } };
+    }));
+  const removeHomePractice = (id: string) => setHomePractice(prev => prev.filter(p => p.id !== id));
   const upsertHomeTask: AppContextType['upsertHomeTask'] = (t) => {
     setHomeTasks(prev => [{ ...t, done: false, doneAt: null, parentNote: '', createdAt: new Date().toISOString() }, ...prev.filter(x => x.id !== t.id)]);
     showNotification('Sent to the family as home practice.');
@@ -1204,9 +1319,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fresh: AppNotification[] = [];
     for (const h of homeTasks) {
       if (iAmParent && !h.done && recent(h.createdAt) && h.assignedBy !== currentUserName) {
-        fresh.push({ id: `n-task-${h.id}`, at: h.createdAt, title: `New home task from ${h.assignedBy || 'your therapist'}`, description: h.title, timestamp: 'Just now', type: 'session', read: false });
+        fresh.push({ id: `n-task-${h.id}`, at: h.createdAt, title: `New home task from ${h.assignedBy || 'your therapist'}`, titleAr: `مهمة منزلية جديدة من ${h.assignedBy || 'المعالج'}`, description: h.title, descriptionAr: h.title, timestamp: 'Just now', type: 'session', read: false });
       } else if (!iAmParent && h.done && recent(h.doneAt) && h.assignedBy === currentUserName) {
-        fresh.push({ id: `n-done-${h.id}-${h.doneAt}`, at: h.doneAt ?? undefined, title: 'Home task completed', description: `${h.title}${h.parentNote ? ` — “${h.parentNote}”` : ''}`, timestamp: 'Just now', type: 'session', read: false });
+        fresh.push({ id: `n-done-${h.id}-${h.doneAt}`, at: h.doneAt ?? undefined, title: 'Home task completed', titleAr: 'تم إنجاز المهمة المنزلية', description: `${h.title}${h.parentNote ? ` — “${h.parentNote}”` : ''}`, descriptionAr: `${h.title}${h.parentNote ? ` — “${h.parentNote}”` : ''}`, timestamp: 'Just now', type: 'session', read: false });
       }
     }
     if (fresh.length) setNotifications(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
@@ -1225,6 +1340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     { col: 'classroomNotes', items: observations, apply: fn => setObservations(fn as (p: ObservationRecord[]) => ObservationRecord[]), rid: (x: ObservationRecord) => x.id },
     { col: 'readMarks', items: readMarks, apply: fn => setReadMarks(fn as (p: ReadMark[]) => ReadMark[]), rid: (x: ReadMark) => x.id },
     { col: 'homeTasks', items: homeTasks, apply: fn => setHomeTasks(fn as (p: HomeTask[]) => HomeTask[]), rid: (x: HomeTask) => x.id },
+    { col: 'homePractice', items: homePractice, apply: fn => setHomePractice(fn as (p: HomePracticeLog[]) => HomePracticeLog[]), rid: (x: HomePracticeLog) => x.id },
     { col: 'weeklyQuestions', items: weeklySets, apply: fn => setWeeklySets(fn as (p: WeeklyQuestionSet[]) => WeeklyQuestionSet[]), rid: (x: WeeklyQuestionSet) => x.id },
     { col: 'articulationLogs', items: articulationLogs, apply: fn => setArticulationLogs(fn as (p: ArticulationLog[]) => ArticulationLog[]), rid: (x: ArticulationLog) => x.id },
     { col: 'audioClips', items: audioClips, apply: fn => setAudioClips(fn as (p: AudioClip[]) => AudioClip[]), rid: (x: AudioClip) => x.id },
@@ -1240,13 +1356,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () =>
       contactsRaw.flatMap(c =>
         c.messages
-          .filter(m => m.id.startsWith('msg-'))
+          .filter(m => m.id.startsWith('msg-') && !m.unsent)
           .map(m => ({
             id: m.id,
             childId: m.childId,
             contactId: c.id,
             item: m,
-            payload: { id: m.id, contactId: c.id, contentEn: m.contentEn, contentAr: m.contentAr, goalTag: m.goalTag, audience: m.audience ?? 'family', ...(m.attachment ? { attachment: m.attachment } : {}) },
+            payload: { id: m.id, contactId: c.id, contentEn: m.contentEn, contentAr: m.contentAr, goalTag: m.goalTag, audience: m.audience ?? 'family', ...(m.attachment ? { attachment: m.attachment } : {}), ...(m.replyTo ? { replyTo: { id: m.replyTo.id } } : {}) },
           }))
       ),
     [contactsRaw]
@@ -1254,6 +1370,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const contactsRef = useRef(contactsRaw);
   contactsRef.current = contactsRaw;
+  // Two syncs can arrive before the list updates; each message is announced once.
+  const announced = useRef(new Set<string>());
 
   const handleRemoteMessages = (msgs: RemoteMessage[], first: boolean) => {
     if (msgs.length === 0) return;
@@ -1264,6 +1382,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
     };
     const known = new Set(contactsRef.current.flatMap(c => c.messages.map(m => m.id)));
+    // A message its sender deleted for everyone: blank it where it is already shown.
+    const unsent = new Set(msgs.filter(m => m.data.unsent && known.has(m.rid)).map(m => m.rid));
+    if (unsent.size > 0) {
+      setContacts(prev => prev.map(c => !c.messages.some(m => unsent.has(m.id) && !m.unsent) ? c : {
+        ...c,
+        messages: c.messages.map(m => unsent.has(m.id) ? { ...m, contentEn: '', contentAr: '', attachment: undefined, replyTo: undefined, goalTag: undefined, unsent: true } : m),
+      }));
+    }
+    // Its alert goes with it.
+    const gone = new Set(msgs.filter(m => m.data.unsent).map(m => `n-in-${m.rid}`));
+    if (gone.size > 0) setNotifications(prev => (prev.some(n => gone.has(n.id)) ? prev.filter(n => !gone.has(n.id)) : prev));
     const fresh = msgs
       .filter(m => !known.has(m.rid))
       .map(m => ({
@@ -1279,7 +1408,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           contentAr: m.data.contentAr ?? m.data.contentEn ?? '',
           timestamp: m.data.createdAt ? fmt(m.data.createdAt) : '',
           at: m.data.createdAt ?? undefined,
-          ...(m.data.attachment ? { attachment: m.data.attachment } : {}),
+          ...(m.data.attachment && !m.data.unsent ? { attachment: m.data.attachment } : {}),
+          ...(m.data.replyTo && !m.data.unsent ? { replyTo: m.data.replyTo } : {}),
+          ...(m.data.unsent ? { unsent: true } : {}),
           goalTag: m.data.goalTag,
           isParent: m.data.senderRole === 'parent',
           audience: m.data.audience === 'staff' ? 'staff' : 'family',
@@ -1295,21 +1426,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...c,
           messages: [...c.messages, ...mine.map(f => f.item)],
-          lastMessage: last.contentEn.split('\n')[0].slice(0, 60) || (last.attachment?.kind === 'audio' ? '🎤 Voice message' : '📷 Photo'),
+          lastMessage: last.unsent ? '🚫 Message deleted' : last.contentEn.split('\n')[0].slice(0, 60) || attachmentLabel(last.attachment),
           timestamp: last.timestamp,
         };
       })
     );
 
     if (!first) {
-      const theirs = fresh.filter(f => !f.mine);
+      // Only what is meant for me: a parent hears from their child's team; staff hear from parents in their own
+      // chat, and team notes. Colleagues' family chats sync to staff for context but are not their messages.
+      // The same rule as the server's (server/notify.js), so the bell never shows a message twice or to the wrong person.
+      const ownThread = role ? OWN_THREAD[role] : undefined;
+      const forMe = (f: (typeof fresh)[number]) => !isServerMode || role === 'parent' || f.item.audience === 'staff' || f.contactId === ownThread;
+      const theirs = fresh.filter(f => !f.mine && !f.item.unsent && forMe(f));
       if (theirs.length > 0) {
         const latest = theirs[theirs.length - 1].item;
-        setNotifications(prev => [
-          { id: `n-in-${latest.id}`, at: new Date().toISOString(), contactId: theirs[theirs.length - 1].contactId, title: `New message from ${latest.senderName}`, description: latest.contentEn.split('\n')[0].slice(0, 90), timestamp: 'Just now', type: 'message', read: false },
+        const id = `n-in-${latest.id}`;
+        if (announced.current.has(id)) return;
+        announced.current.add(id);
+        setNotifications(prev => prev.some(n => n.id === id) ? prev : [
+          { id, at: new Date().toISOString(), contactId: theirs[theirs.length - 1].contactId, title: `New message from ${latest.senderName}`, titleAr: `رسالة جديدة من ${latest.senderName}`, description: latest.contentEn.split('\n')[0].slice(0, 90) || attachmentLabel(latest.attachment), descriptionAr: (latest.contentAr || latest.contentEn).split('\n')[0].slice(0, 90) || attachmentLabel(latest.attachment, true), timestamp: 'Just now', type: 'message', read: false },
           ...prev,
         ]);
-        showNotification(`New message from ${latest.senderName}`);
+        showNotification(language === 'ar' ? `رسالة جديدة من ${latest.senderName}` : `New message from ${latest.senderName}`);
       }
     }
   };
@@ -1358,6 +1497,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         childrenList,
         supervisedStaff,
         updateChildProfile,
+        linkChildWithCode,
         activeTab,
         setActiveTab,
         language,
@@ -1394,6 +1534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeContactId,
         setActiveContactId,
         sendContactMessage,
+        unsendMessage,
 
         notifications,
         unreadNotificationsCount,
@@ -1437,6 +1578,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removeMedicalRecord,
         fileStore,
         homeTasks,
+        homePractice,
+        logHomePractice,
+        replyHomePractice,
+        removeHomePractice,
         addHomeTask,
         setHomeTaskDone,
         removeHomeTask,

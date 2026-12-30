@@ -1,4 +1,8 @@
 import type { OrgSettings, PublicOrg, SettingsReply, AdminApi, AdminAuditEvent, AdminCenter, AdminChild, AdminInvoice, AdminUser, ChildProfile, InvoiceStatus, InvoiceTotals } from '../../api/client';
+import { DEFAULT_GENERAL, DEFAULT_HOURS, DEFAULT_SECURITY } from '../../api/client';
+
+/** Same sums as the server: VAT is a percentage fixed on the invoice, the amount is the price before VAT. */
+const priced = (i: AdminInvoice): AdminInvoice => { const vatPercent = i.vatPercent ?? 0; const vatAmount = Math.round(i.amount * vatPercent) / 100; return { ...i, vatPercent, vatAmount, total: Math.round((i.amount + vatAmount) * 100) / 100 }; };
 
 /**
  * The offline demo's stand-in for the administrator endpoints. Same shape as the real API, so every
@@ -17,6 +21,9 @@ const DEMO_SETTINGS: OrgSettings = {
   plan: { name: 'Clinic Multidisciplinary Pro', seats: 20, billingCycle: 'annual', billedOn: '2026-10', renewalDate: '2027-10-15', status: 'active' },
   access: { staffSelfRegistration: true, familySignup: true },
   policy: { requireGoalApproval: true, parentMessaging: true, integrityMin: 80, ioaMin: 80, observationDays: 30, stalledDays: 14 },
+  general: { ...DEFAULT_GENERAL },
+  hours: { ...DEFAULT_HOURS },
+  security: { ...DEFAULT_SECURITY },
   staffCode: 'DEMO1234',
 };
 
@@ -86,7 +93,7 @@ const seed = (): Db => ({
 const load = (): Db => {
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (raw) { const db = JSON.parse(raw) as Db; db.settings ??= structuredClone(DEMO_SETTINGS); db.settings.policy = { ...DEMO_SETTINGS.policy, ...db.settings.policy }; return db; }
+    if (raw) { const db = JSON.parse(raw) as Db; db.settings ??= structuredClone(DEMO_SETTINGS); db.settings.policy = { ...DEMO_SETTINGS.policy, ...db.settings.policy }; db.settings.general = { ...DEFAULT_GENERAL, ...db.settings.general }; db.settings.hours = { ...DEFAULT_HOURS, ...db.settings.hours }; db.settings.security = { ...DEFAULT_SECURITY, ...db.settings.security }; return db; }
   } catch { /* use seed */ }
   return seed();
 };
@@ -116,10 +123,10 @@ export const demoRoster = () => { const db = load(); return { kids: db.kids, use
 
 const rows = <T,>(f: (db: Db) => T) => ok(f(load()));
 const seatsUsed = (db: Db) => db.users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && !u.disabled && !u.pending).length;
-const reply = (db: Db): SettingsReply => ({ settings: db.settings, seatsUsed: seatsUsed(db), canEdit: true });
+const reply = (db: Db): SettingsReply => ({ settings: db.settings, seatsUsed: seatsUsed(db), canEdit: true, emailReady: false, securityDefaults: { emailVerification: false, twoStep: 'off' } });
 
 /** What the rest of the demo app needs to know about the organisation. */
-export const demoOrg = (): PublicOrg => { const s = load().settings; return { name: s.name, requireGoalApproval: s.policy.requireGoalApproval, parentMessaging: s.policy.parentMessaging, integrityMin: s.policy.integrityMin, ioaMin: s.policy.ioaMin, observationDays: s.policy.observationDays, stalledDays: s.policy.stalledDays }; };
+export const demoOrg = (): PublicOrg => { const s = load().settings; return { name: s.name, requireGoalApproval: s.policy.requireGoalApproval, parentMessaging: s.policy.parentMessaging, integrityMin: s.policy.integrityMin, ioaMin: s.policy.ioaMin, observationDays: s.policy.observationDays, stalledDays: s.policy.stalledDays, currency: s.general.currency, appointmentMinutes: s.general.appointmentMinutes, contactPhone: s.general.phone, contactEmail: s.general.email, contactAddress: s.general.address, timeZone: s.general.timeZone, defaultLanguage: s.general.defaultLanguage, logo: s.general.logo, hours: s.hours.on ? { days: s.hours.days, start: s.hours.start, end: s.hours.end } : null }; };
 
 const MATRIX = [
   ['abcRecords', 'no', 'no', 'no'], ['bips', 'some', 'no', 'summary'], ['reinforcers', 'yes', 'no', 'no'], ['weeklyQuestions', 'yes', 'no', 'no'], ['sentenceTasks', 'yes', 'no', 'no'],
@@ -140,7 +147,18 @@ export const demoAdminApi: AdminApi = {
     if (b.name !== undefined) s.name = b.name.trim();
     s.plan = { ...s.plan, ...(b.plan ?? {}) };
     s.access = { ...s.access, ...(b.access ?? {}) };
+    if (b.general?.appointmentMinutes !== undefined && (!Number.isInteger(b.general.appointmentMinutes) || b.general.appointmentMinutes < 10 || b.general.appointmentMinutes > 240)) fail('Check the settings: general.appointmentMinutes is not valid.');
+    if (b.general?.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.general.email)) fail('Check the settings: general.email is not valid.');
     s.policy = { ...s.policy, ...(b.policy ?? {}) };
+    if (b.general?.vatPercent !== undefined && !(b.general.vatPercent >= 0 && b.general.vatPercent <= 30)) fail('Check the settings: general.vatPercent is not valid.');
+    if (b.general?.invoicePrefix !== undefined && !/^[A-Z0-9]{1,6}-?$/.test(b.general.invoicePrefix)) fail('Check the settings: general.invoicePrefix is not valid.');
+    const hours = { ...s.hours, ...(b.hours ?? {}) };
+    if (hours.end <= hours.start) fail('Closing time must be after opening time.');
+    if (b.security && (b.security.emailVerification || (b.security.twoStep && b.security.twoStep !== 'off'))) fail('Email sending is not set up on the server, so sign-in codes cannot be sent.');
+    s.general = { ...s.general, ...(b.general ?? {}) };
+    if (b.general?.logo !== undefined) s.general.logoAt = Date.now();
+    s.hours = { ...hours, days: [...new Set(hours.days)].sort() };
+    s.security = { ...s.security, ...(b.security ?? {}) };
     stamp(db, 'admin.update_settings', { changed: Object.keys(b) });
     return reply(db);
   }),
@@ -290,19 +308,21 @@ export const demoAdminApi: AdminApi = {
     return c;
   }),
   invoices: () => rows((db) => {
-    const sum = (st: InvoiceStatus) => Math.round(db.invoices.filter((i) => i.status === st).reduce((a, i) => a + i.amount, 0) * 100) / 100;
+    const sum = (st: InvoiceStatus) => Math.round(db.invoices.filter((i) => i.status === st).reduce((a, i) => a + (priced(i).total ?? i.amount), 0) * 100) / 100;
     const totals: InvoiceTotals = { draft: sum('draft'), outstanding: sum('issued'), paid: sum('paid') };
-    return { invoices: [...db.invoices].reverse(), totals };
+    return { invoices: [...db.invoices].reverse().map(priced), totals };
   }),
   createInvoice: (b) => mutate((db) => {
     if (b.description.trim().length < 2 || !(b.amount > 0)) fail('Give the invoice a description and an amount above zero.');
     const kid = b.childId ? db.kids.find((k) => k.id === b.childId) : undefined;
     const n = db.invoices.length + 1;
+    const g = db.settings.general;
     const i = inv(n, b.description.trim(), Math.round(b.amount * 100) / 100, 'draft', kid?.id ?? null, kid?.centerId ?? b.centerId ?? null, b.dueDate ?? null);
-    i.id = `inv-${++db.n}`; i.createdAt = new Date().toISOString();
+    i.id = `inv-${++db.n}`; i.createdAt = new Date().toISOString(); i.currency = g.currency; i.vatPercent = db.centers.find((c) => c.id === i.centerId)?.vatPercent ?? g.vatPercent; i.number = `${g.invoicePrefix || 'INV-'}${String(n).padStart(4, '0')}`;
+    if (b.dueDate === undefined && g.invoiceDueDays) i.dueDate = new Date(Date.now() + g.invoiceDueDays * 86_400_000).toISOString().slice(0, 10);
     db.invoices.push(i);
     stamp(db, 'admin.create_invoice', { number: i.number });
-    return i;
+    return priced(i);
   }),
   patchInvoice: (id, b) => mutate((db) => {
     const i = db.invoices.find((x) => x.id === id) ?? fail('Invoice not found.');
@@ -318,7 +338,7 @@ export const demoAdminApi: AdminApi = {
       if (b.status === 'paid') i.paidAt = new Date().toISOString();
     }
     stamp(db, 'admin.update_invoice', { number: i.number, status: i.status });
-    return i;
+    return priced(i);
   }),
   audit: (limit = 100) => rows((db) => db.events.slice(0, limit)),
   access: () => ok(MATRIX as unknown),

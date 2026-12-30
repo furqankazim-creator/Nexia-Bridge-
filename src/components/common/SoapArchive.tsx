@@ -3,6 +3,8 @@ import { Share2, Copy, Printer, Check, ChevronDown, ChevronUp, Archive, Users } 
 import type { SavedSession, TherapyRole } from '../../types';
 import { ShareToTeamModal } from './ShareToTeamModal';
 import { printHtml } from '../../utils/phoneBridge';
+import { letterhead } from '../../utils/letterhead';
+import { useApp } from '../../context/AppContext';
 
 interface SoapArchiveProps {
   sessions: SavedSession[];
@@ -61,14 +63,14 @@ function buildShareText(ss: SavedSession, childName: string, isAr: boolean, cred
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function printSession(ss: SavedSession, childName: string, isAr: boolean, credential: string) {
+function printSession(ss: SavedSession, childName: string, isAr: boolean, credential: string, head = '') {
   const soap = parseSoap(ss.notes);
   const body = SECTIONS.filter((s) => soap[s.key])
     .map((s) => `<h3>${s.key} – ${isAr ? s.ar : s.en}</h3><p>${escapeHtml(soap[s.key]).replace(/\n/g, '<br>')}</p>`)
     .join('');
   const html = (`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>SOAP – ${escapeHtml(childName)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#1F1B3A}h1{font-size:20px;margin:0 0 4px}h3{font-size:14px;margin:18px 0 4px;color:#4338CA}p{font-size:13px;line-height:1.7;margin:0}.meta{font-size:12px;color:#6B6785}footer{margin-top:28px;border-top:1px solid #ddd;padding-top:10px;font-size:12px}</style></head><body>
-<h1>${isAr ? 'ملاحظات جلسة SOAP الرسمية' : 'Official SOAP Session Note'}</h1>
+${head}<h1>${isAr ? 'ملاحظات جلسة SOAP الرسمية' : 'Official SOAP Session Note'}</h1>
 <div class="meta">${escapeHtml(childName)} · ${escapeHtml(ss.targetName)} · ${escapeHtml(new Date(ss.savedAt).toLocaleString())}</div>
 ${body}<footer>${escapeHtml(ss.therapistName)} (${escapeHtml(credential)})</footer></body></html>`);
   return printHtml(html, `SOAP ${childName}`) !== 'blocked';
@@ -102,6 +104,7 @@ const ArchiveCard: React.FC<{
   isAr: boolean;
   credential: string;
 }> = ({ ss, childName, isAr, credential }) => {
+  const { org } = useApp();
   const [expanded, setExpanded] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -184,7 +187,7 @@ const ArchiveCard: React.FC<{
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    printSession(ss, childName, isAr, credential);
+                    printSession(ss, childName, isAr, credential, letterhead(org));
                     setShareOpen(false);
                   }}
                   className={actionCls}

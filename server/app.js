@@ -7,10 +7,11 @@ import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import crypto from 'node:crypto';
-import { User, Child, Center, RecordDoc, AuditLog, MedicalFile, nextSeq, FIRST_OWNER_ID, ROLES } from './models.js';
+import { User, Child, Center, Invoice, Appointment, RecordDoc, AuditLog, MedicalFile, ChatFile, nextSeq, FIRST_OWNER_ID, ROLES } from './models.js';
+import { createNotifier } from './notify.js';
 import { registerAdminRoutes, childProfileFields, childDetailsSchema, childDateError } from './admin.js';
 import { createCodes } from './codes.js';
-import { getSettings, seatsUsed, publicOrg } from './settings.js';
+import { getSettings, seatsUsed, publicOrg, outsideHours, invoiceMoney, settingsForChild, forCentre } from './settings.js';
 import { POLICY, isStaff, isAdmin, isClinical, canRead, canSeeRecord, shapeData, accessMatrix, hasChild, normalizeSharing, MEDICAL_CATEGORIES, THREAD_OWNER, THREAD_IDS } from './policy.js';
 
 // Record changes worth keeping in the audit trail (routine chat/practice sync is not).
@@ -26,9 +27,59 @@ const MEDICAL_MIMES = {
   'image/png': (b) => b.subarray(1, 4).toString('latin1') === 'PNG',
   'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
 };
+// Chat photos and documents: the same checks as medical files, plus Word, Excel and PowerPoint.
+const MAX_CHAT_FILE = 10 * 1024 * 1024;
+const MAX_CHAT_FILES_PER_CHILD = 2000;
+const OFFICE_ZIP = (b) => b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+const OFFICE_OLD = (b) => b.subarray(0, 4).toString('hex') === 'd0cf11e0';
+const CHAT_MIMES = {
+  ...MEDICAL_MIMES,
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': OFFICE_ZIP,
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': OFFICE_ZIP,
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': OFFICE_ZIP,
+  'application/msword': OFFICE_OLD,
+  'application/vnd.ms-excel': OFFICE_OLD,
+};
+// How long the sender can still delete a message for everyone.
+const UNSEND_WINDOW_MS = 24 * 60 * 60 * 1000;
 // Compared against when an email is unknown, so the reply takes as long as for a wrong password.
 const NO_ACCOUNT_HASH = bcrypt.hashSync('no-such-account', 12);
 const clip = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+const PRACTICE_RATINGS = ['independent', 'help', 'not_yet'];
+const PRACTICE_PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+/**
+ * A home-practice check-in. The parent writes it (one per task per day, for a task that exists, in the last 60 days);
+ * a therapist may only add, change or remove their reply. Who wrote what and when is the server's word.
+ */
+async function buildHomePractice({ rid, childId, data, was, user, staff }) {
+  const now = new Date().toISOString();
+  if (!staff) {
+    const m = /^([\w-]{1,80}):(\d{4}-\d{2}-\d{2})$/.exec(rid);
+    if (!m || data.taskId !== m[1] || data.date !== m[2]) return { error: 'Invalid id.' };
+    const task = await RecordDoc.findOne({ col: 'homeTasks', rid: m[1], childId, deleted: false }, '_id');
+    if (!task) return { error: 'That home task no longer exists.', status: 404 };
+    const day = Date.parse(`${m[2]}T00:00:00Z`);
+    if (Number.isNaN(day) || day > Date.now() + 36 * 3_600_000 || day < Date.now() - 60 * 86_400_000) return { error: 'Choose a day in the last 60 days.' };
+    if (!PRACTICE_RATINGS.includes(data.rating)) return { error: 'Choose how it went.' };
+    const photo = typeof data.photo === 'string' && data.photo ? data.photo : null;
+    if (photo && (!PRACTICE_PHOTO.test(photo) || photo.length > 230_000)) return { error: 'That photo is too large or not a picture.' };
+    return {
+      next: {
+        id: rid, childId, taskId: m[1], date: m[2], rating: data.rating, note: clip(data.note, 500),
+        ...(photo ? { photo } : {}),
+        by: user.name, byId: String(user._id), at: was?.at ?? now, updatedAt: now,
+        ...(was?.reply ? { reply: was.reply } : {}),
+      },
+    };
+  }
+  if (!was) return { error: 'There is no check-in to reply to yet.', status: 404 };
+  const text = clip(data.reply?.text, 500);
+  const next = { ...was };
+  if (text) next.reply = was.reply?.text === text ? was.reply : { text, by: user.name, byId: String(user._id), role: user.role, at: now };
+  else delete next.reply;
+  return { next };
+}
 
 /** Keep only the known fields of a medical record, in a known shape. Returns an error text if it cannot be saved. */
 async function cleanMedicalRecord(data, childId) {
@@ -67,7 +118,7 @@ const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 
-const publicUser = (u) => ({ id: String(u._id), name: u.name, email: u.email, role: u.role, childIds: u.childIds, centerId: u.centerId ?? null, scope: u.scope ?? 'assigned', title: u.title ?? '', phone: u.phone ?? '' });
+const publicUser = (u) => ({ id: String(u._id), name: u.name, email: u.email, role: u.role, childIds: u.childIds, centerId: u.centerId ?? null, scope: u.scope ?? 'assigned', title: u.title ?? '', phone: u.phone ?? '', avatar: u.avatar ?? '' });
 
 /** What a supervisor reads before approving a goal. Changing any of it asks for approval again. */
 const APPROVED_GOAL_FIELDS = ['name', 'domain', 'operationalDefinition', 'masteryCriterion', 'criterionThreshold', 'baseline'];
@@ -83,9 +134,11 @@ export function createApp({
   codeCooldownMs,
   localOwnerSetup = false,
   staffSetupUrl,
+  pushSender = null, // sends phone alerts (see notify.js); off when not given
 }) {
   if (!jwtSecret || jwtSecret.length < 16) throw new Error('JWT secret must be at least 16 characters');
   const app = express();
+  const notifier = createNotifier({ pushSender });
   app.disable('x-powered-by');
   // Behind a load balancer the client address comes from X-Forwarded-For; without this every user shares one rate limit.
   if (trustProxy) app.set('trust proxy', trustProxy);
@@ -96,8 +149,14 @@ export function createApp({
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: authLimit, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Try again in a few minutes.' } });
 
   const codes = mailer ? createCodes({ secret: jwtSecret, mailer, cooldownMs: codeCooldownMs }) : null;
-  const verifyOn = !!codes && emailVerification;
-  const needsTwoStep = (u) => !!codes && (twoStep === 'all' || (twoStep === 'staff' && u.role !== 'parent'));
+  // Settings → Access can override what the server was started with; both need email, so they stay off without it.
+  const security = async () => (await getSettings()).security ?? {};
+  const isVerifyOn = async () => !!codes && ((await security()).emailVerification ?? emailVerification);
+  const needsTwoStep = async (u) => {
+    if (!codes) return false;
+    const mode = (await security()).twoStep ?? twoStep;
+    return mode === 'all' || (mode === 'staff' && u.role !== 'parent');
+  };
   // Proof that the password step was passed. It opens nothing by itself.
   const challenge = (u, purpose) => jwt.sign({ sub: String(u._id), p: purpose, v: u.tokenVersion ?? 0 }, jwtSecret, { expiresIn: '10m' });
 
@@ -200,6 +259,7 @@ export function createApp({
     if (!input.success) return res.status(400).json({ error: 'Enter an organisation name, a valid email, and a password of at least 8 characters.' });
 
     const { name, email, password } = input.data;
+    const verifyOn = await isVerifyOn();
     const children = await Child.find({}, '_id').lean();
     try {
       const user = await User.create({
@@ -249,6 +309,7 @@ export function createApp({
 
     if (await User.exists({ email })) return res.status(409).json({ error: 'An account with this email already exists.' });
     const pending = staffApproval && role !== 'parent';
+    const verifyOn = await isVerifyOn();
     const passwordHash = await bcrypt.hash(password, 12);
     const fields = { name, email, role, childIds, pending, emailVerified: !verifyOn, passwordHash };
     const user = await User.create(fields);
@@ -323,6 +384,147 @@ export function createApp({
     res.json({ user: publicUser(req.user) });
   }));
 
+  // Families may only see invoices issued for children linked to their own account.
+  app.get('/api/me/invoices', requireAuth, wrap(async (req, res) => {
+    if (req.user.role !== 'parent') return res.status(403).json({ error: 'Only families can view family invoices.' });
+    const invoices = await Invoice.find({ childId: { $in: req.user.childIds }, status: { $in: ['issued', 'paid'] } }).sort({ createdAt: -1 }).lean();
+    res.json({ invoices: invoices.map((i) => ({ id: String(i._id), number: i.number, childId: i.childId, description: i.description, amount: i.amount, ...invoiceMoney(i), currency: i.currency, status: i.status, dueDate: i.dueDate ?? null, issuedAt: i.issuedAt ?? null, paidAt: i.paidAt ?? null })) });
+  }));
+
+  /* ---------------- appointments ---------------- */
+  // A shared timetable: the care team books, moves and cancels; families see their child's bookings.
+  // The family and the therapist running the session are told about every change, and reminded the day before.
+  const appointmentRow = (a) => ({ id: String(a._id), childId: a.childId, title: a.title, startsAt: a.startsAt, endsAt: a.endsAt ?? null, location: a.location ?? '', status: a.status, providerId: a.providerId ?? null, providerName: a.providerName ?? '' });
+  const DEFAULT_MINUTES = 45;
+  const endOf = (a) => new Date(a.endsAt ?? new Date(new Date(a.startsAt).getTime() + DEFAULT_MINUTES * 60_000));
+  const defaultEnd = async (startsAt) => new Date(new Date(startsAt).getTime() + (await getSettings()).general.appointmentMinutes * 60_000).toISOString();
+  const canBook = (u) => isClinical(u) || isAdmin(u);
+  /** The first booking that overlaps this time for the same child or the same therapist, if any. */
+  const clash = async ({ childId, providerId, startsAt, endsAt, exceptId }) => {
+    const start = new Date(startsAt);
+    const end = new Date(endsAt);
+    const near = await Appointment.find({
+      status: 'scheduled',
+      ...(exceptId ? { _id: { $ne: exceptId } } : {}),
+      $or: [{ childId }, ...(providerId ? [{ providerId }] : [])],
+      startsAt: { $lt: end, $gt: new Date(start.getTime() - 24 * 3_600_000) },
+    }).lean();
+    return near.find((a) => endOf(a) > start) ?? null;
+  };
+  const appointmentBody = z.object({
+    childId: z.string().min(1).max(120),
+    title: z.string().trim().min(2).max(120),
+    startsAt: z.iso.datetime(),
+    endsAt: z.iso.datetime().optional(),
+    location: z.string().trim().max(160).optional(),
+    providerId: z.string().max(40).nullable().optional(),
+  });
+  /** The therapist must be an active clinical account that works with this child. */
+  const providerFor = async (providerId, childId) => {
+    if (!providerId) return { id: null, name: '' };
+    const p = mongoose.isValidObjectId(providerId) ? await User.findById(providerId) : null;
+    if (!p || p.disabled || p.pending || !isClinical(p) || !(p.childIds.includes(childId) || p.role === 'supervisor')) return null;
+    return { id: String(p._id), name: p.name };
+  };
+  const checkTimes = (startsAt, endsAt) => {
+    if (new Date(startsAt).getTime() <= Date.now()) return 'Appointment start time must be in the future.';
+    if (endsAt && new Date(endsAt).getTime() <= new Date(startsAt).getTime()) return 'End time must be after start time.';
+    return null;
+  };
+  const clashMessage = (c, childId) => `This time overlaps another booking${c.childId === childId ? ' for this child' : ' for this therapist'}: ${c.title} at ${new Date(c.startsAt).toISOString()}.`;
+
+  app.get('/api/appointments', requireAuth, wrap(async (req, res) => {
+    // ?mine=1: the signed-in therapist's own upcoming bookings across all their children.
+    if (req.query.mine) {
+      if (!isClinical(req.user)) return res.status(403).json({ error: 'Only the care team has a schedule.' });
+      const list = await Appointment.find({ providerId: String(req.user._id), status: 'scheduled', startsAt: { $gte: new Date(Date.now() - 12 * 3_600_000) } }).sort({ startsAt: 1 }).limit(200).lean();
+      return res.json({ appointments: list.filter((a) => hasChild(req.user, a.childId) || req.user.role === 'supervisor').map(appointmentRow) });
+    }
+    const childId = String(req.query.childId || '');
+    if (!childId || !hasChild(req.user, childId)) return res.status(403).json({ error: 'You do not have access to this child.' });
+    const appointments = await Appointment.find({ childId }).sort({ startsAt: 1 }).lean();
+    res.json({ appointments: appointments.map(appointmentRow) });
+  }));
+  app.post('/api/appointments', requireAuth, wrap(async (req, res) => {
+    if (!canBook(req.user)) return res.status(403).json({ error: 'Only the care team can schedule sessions.' });
+    const body = appointmentBody.safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'Enter a session name and valid start time.' });
+    const d = body.data;
+    if (!hasChild(req.user, d.childId)) return res.status(403).json({ error: 'You do not have access to this child.' });
+    const timeError = checkTimes(d.startsAt, d.endsAt);
+    if (timeError) return res.status(400).json({ error: timeError });
+    // A therapist booking without naming anyone runs the session themselves.
+    const provider = await providerFor(d.providerId === undefined && req.user.role !== 'supervisor' && isClinical(req.user) ? String(req.user._id) : d.providerId, d.childId);
+    if (!provider) return res.status(400).json({ error: 'Choose a therapist who works with this child.' });
+    // No end time: the session lasts the organisation's usual length (Settings → General).
+    const endsAt = d.endsAt ?? await defaultEnd(d.startsAt);
+    const closed = outsideHours(await settingsForChild(d.childId), d.startsAt, endsAt);
+    if (closed) return res.status(400).json({ error: closed });
+    const c = await clash({ childId: d.childId, providerId: provider.id, startsAt: d.startsAt, endsAt });
+    if (c) return res.status(409).json({ error: clashMessage(c, d.childId) });
+    const appointment = await Appointment.create({ childId: d.childId, title: d.title, location: d.location, startsAt: new Date(d.startsAt), endsAt: new Date(endsAt), providerId: provider.id, providerName: provider.name, createdBy: String(req.user._id) });
+    await audit(req.user, 'appointment.create', { childId: d.childId, appointmentId: String(appointment._id) });
+    await notifier.onAppointment('booked', appointment, req.user);
+    res.status(201).json({ appointment: appointmentRow(appointment) });
+  }));
+  // Move a booking or change its details. A moved booking gets a fresh reminder.
+  app.patch('/api/appointments/:id', requireAuth, wrap(async (req, res) => {
+    if (!canBook(req.user)) return res.status(403).json({ error: 'Only the care team can change appointments.' });
+    const appointment = mongoose.isValidObjectId(req.params.id) ? await Appointment.findById(req.params.id) : null;
+    if (!appointment || !hasChild(req.user, appointment.childId)) return res.status(404).json({ error: 'Appointment not found.' });
+    if (appointment.status !== 'scheduled') return res.status(409).json({ error: 'A cancelled appointment cannot be changed. Book a new one.' });
+    const body = appointmentBody.partial().omit({ childId: true }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'Check the session name and times.' });
+    const d = body.data;
+    const startsAt = d.startsAt ?? appointment.startsAt.toISOString();
+    const endsAt = d.endsAt !== undefined ? d.endsAt : (!d.startsAt && appointment.endsAt ? appointment.endsAt.toISOString() : await defaultEnd(startsAt));
+    const moved = !!d.startsAt && new Date(d.startsAt).getTime() !== appointment.startsAt.getTime();
+    if (moved || d.endsAt) {
+      const timeError = checkTimes(startsAt, endsAt);
+      if (timeError) return res.status(400).json({ error: timeError });
+    }
+    const provider = d.providerId !== undefined ? await providerFor(d.providerId, appointment.childId) : { id: appointment.providerId, name: appointment.providerName };
+    if (!provider) return res.status(400).json({ error: 'Choose a therapist who works with this child.' });
+    if (moved || d.endsAt) {
+      const closed = outsideHours(await settingsForChild(appointment.childId), startsAt, endsAt);
+      if (closed) return res.status(400).json({ error: closed });
+    }
+    const c = await clash({ childId: appointment.childId, providerId: provider.id, startsAt, endsAt, exceptId: appointment._id });
+    if (c) return res.status(409).json({ error: clashMessage(c, appointment.childId) });
+    if (d.title) appointment.title = d.title;
+    if (d.location !== undefined) appointment.location = d.location;
+    appointment.startsAt = new Date(startsAt);
+    appointment.endsAt = new Date(endsAt);
+    appointment.providerId = provider.id;
+    appointment.providerName = provider.name;
+    if (moved) appointment.reminderSentAt = null;
+    await appointment.save();
+    await audit(req.user, 'appointment.update', { childId: appointment.childId, appointmentId: String(appointment._id) });
+    if (moved) await notifier.onAppointment('moved', appointment, req.user);
+    res.json({ appointment: appointmentRow(appointment) });
+  }));
+  app.patch('/api/appointments/:id/cancel', requireAuth, wrap(async (req, res) => {
+    if (!canBook(req.user)) return res.status(403).json({ error: 'Only the care team can change appointments.' });
+    const appointment = mongoose.isValidObjectId(req.params.id) ? await Appointment.findById(req.params.id) : null;
+    if (!appointment || !hasChild(req.user, appointment.childId)) return res.status(404).json({ error: 'Appointment not found.' });
+    const wasScheduled = appointment.status === 'scheduled';
+    appointment.status = 'cancelled';
+    await appointment.save();
+    await audit(req.user, 'appointment.cancel', { childId: appointment.childId, appointmentId: String(appointment._id) });
+    if (wasScheduled) await notifier.onAppointment('cancelled', appointment, req.user);
+    res.json({ appointment: appointmentRow(appointment) });
+  }));
+  /** Reminders for bookings starting within the organisation's reminder time (Settings → General, 24 hours by default). Run every few minutes by index.js. */
+  app.sendAppointmentReminders = async (now = new Date()) => {
+    const hours = (await getSettings()).general.reminderHours || 24;
+    const due = await Appointment.find({ status: 'scheduled', reminderSentAt: null, startsAt: { $gt: now, $lte: new Date(now.getTime() + hours * 3_600_000) } }).limit(500);
+    for (const a of due) {
+      const claimed = await Appointment.updateOne({ _id: a._id, reminderSentAt: null }, { $set: { reminderSentAt: now } });
+      if (claimed.modifiedCount) await notifier.onAppointment('reminder', a, null);
+    }
+    return due.length;
+  };
+
   app.post('/api/auth/login', authLimiter, accountLimiter, wrap(async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password.' });
@@ -334,12 +536,12 @@ export function createApp({
       return res.status(401).json({ error: 'Email or password is incorrect.' });
     }
     if (user.disabled) return res.status(403).json({ error: 'This account has been switched off. Contact your administrator.' });
-    if (verifyOn && !user.emailVerified) {
+    if (!user.emailVerified && (await isVerifyOn())) {
       await codes.send(user, 'verify');
       return res.status(202).json({ step: 'verify', role: user.role, centerId: user.centerId ?? null, challenge: challenge(user, 'verify') });
     }
     if (user.pending) return res.status(403).json({ error: 'Your account is waiting for your administrator to approve it.' });
-    if (needsTwoStep(user)) {
+    if (await needsTwoStep(user)) {
       await codes.send(user, 'signin');
       return res.status(202).json({ step: 'signin', role: user.role, centerId: user.centerId ?? null, challenge: challenge(user, 'signin') });
     }
@@ -373,6 +575,13 @@ export function createApp({
     res.json({ token: sign(updated), user: publicUser(updated) });
   }));
 
+  // The clinic logo, for headers, reports and printed invoices. Public: an <img> cannot send a sign-in token, and a logo is not private.
+  app.get('/api/org/logo', wrap(async (req, res) => {
+    const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec((await getSettings()).general.logo || '');
+    if (!m) return res.status(404).json({ error: 'No logo.' });
+    res.set('Cache-Control', 'public, max-age=86400').type(m[1]).send(Buffer.from(m[2], 'base64'));
+  }));
+
   app.get('/api/me', requireAuth, wrap(async (req, res) => {
     if (req.user.role === 'supervisor') {
       let autoKids = null;
@@ -403,15 +612,47 @@ export function createApp({
       const childSet = new Set(childIds);
       staff = docs.map((u) => ({ id: String(u._id), name: u.name, role: u.role, title: u.title || '', childIds: u.childIds.filter((id) => childSet.has(id)) }));
     }
+    const ageOf = (dob) => {
+      if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return undefined;
+      const [y, m, d] = dob.split('-').map(Number);
+      const now = new Date();
+      let age = now.getFullYear() - y;
+      if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+      return Math.max(0, age);
+    };
+    const clinicalChildFields = (c) => ({
+      preferredName: c.preferredName,
+      primaryLanguage: c.primaryLanguage,
+      diagnosis: c.diagnosis,
+      supportLevel: c.supportLevel,
+      medicalAlerts: c.medicalAlerts,
+      school: c.school,
+      classroom: c.classroom,
+      ...(ageOf(c.dateOfBirth) !== undefined ? { age: ageOf(c.dateOfBirth) } : {}),
+    });
+    // Each child's centre: its contact details and the opening hours and time zone that apply there (its own, or the organisation's).
+    const settings = await getSettings();
+    const centres = new Map((await Center.find({ _id: { $in: [...new Set(children.map((c) => c.centerId).filter(Boolean))] } }).lean()).map((c) => [c._id, c]));
+    const centreOf = (c) => {
+      const ce = centres.get(c.centerId);
+      if (!ce) return null;
+      const rules = forCentre(settings, ce);
+      return { id: ce._id, name: ce.name, city: ce.city ?? '', address: ce.address ?? '', phone: ce.contactPhone ?? '', email: ce.contactEmail ?? '', timeZone: rules.general.timeZone, hours: rules.hours.on ? { days: rules.hours.days, start: rules.hours.start, end: rules.hours.end } : null };
+    };
     res.json({
       user: { ...publicUser(req.user), centerName: center?.name ?? null },
-      org: publicOrg(await getSettings()),
+      org: publicOrg(settings),
       ...(staff ? { staff } : {}),
-      // Invite codes are for staff to hand to families; parents never see them. Supervisors also receive full case intake details.
+      // Invite codes are for staff to hand to families; parents never see them.
+      // Supervisors receive full case intake details; therapists/teachers receive non-PII clinical & safety details (never raw DOB or National ID).
       children: children.map((c) => ({
-        id: c._id, name: c.name, team: teamOf(c._id),
+        id: c._id, name: c.name, team: teamOf(c._id), center: centreOf(c),
         ...(isStaff(req.user) ? { inviteCode: c.inviteCode } : {}),
-        ...(req.user.role === 'supervisor' ? childProfileFields(c) : {}),
+        ...(req.user.role === 'supervisor'
+          ? childProfileFields(c)
+          : isClinical(req.user) || req.user.role === 'parent'
+          ? clinicalChildFields(c)
+          : {}),
       })),
     });
   }));
@@ -449,9 +690,56 @@ export function createApp({
     res.json({ token: sign(req.user) });
   }));
 
+  // Update or remove your own profile photo (compressed PNG/JPEG/WebP data URL).
+  app.patch('/api/me/avatar', requireAuth, wrap(async (req, res) => {
+    const raw = typeof req.body?.avatar === 'string' ? req.body.avatar.trim() : '';
+    if (raw && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(raw) || raw.length > 220_000)) {
+      return res.status(400).json({ error: 'Choose a PNG, JPG or WebP image under 160 KB.' });
+    }
+    req.user.avatar = raw;
+    await req.user.save();
+    res.json({ avatar: req.user.avatar, user: publicUser(req.user) });
+  }));
+
+  // Update your own profile details (name, phone, title/relation, and optional avatar).
+  app.patch('/api/me/profile', requireAuth, wrap(async (req, res) => {
+    const { name, phone, title, avatar } = req.body || {};
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80) {
+        return res.status(400).json({ error: 'Name must be between 2 and 80 characters.' });
+      }
+      req.user.name = name.trim();
+    }
+    if (phone !== undefined) {
+      const p = String(phone).trim();
+      if (p.length > 30 || !/^[+\d\s()-]*$/.test(p)) {
+        return res.status(400).json({ error: 'Enter a valid phone number.' });
+      }
+      req.user.phone = p;
+    }
+    if (title !== undefined) {
+      const t = String(title).trim();
+      if (t.length > 80) return res.status(400).json({ error: 'Title must be 80 characters or fewer.' });
+      req.user.title = t;
+    }
+    if (avatar !== undefined) {
+      const raw = typeof avatar === 'string' ? avatar.trim() : '';
+      if (raw && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(raw) || raw.length > 220_000)) {
+        return res.status(400).json({ error: 'Choose a PNG, JPG or WebP image under 160 KB.' });
+      }
+      req.user.avatar = raw;
+    }
+    await req.user.save();
+    res.json({ user: publicUser(req.user) });
+  }));
+
   /* ---------------- notifications ---------------- */
+  // The person's saved list, with the server's new ones for them first (see notify.js).
   app.get('/api/me/notifications', requireAuth, wrap(async (req, res) => {
-    res.json({ notifications: req.user.notifications ?? [] });
+    const saved = req.user.notifications ?? [];
+    const have = new Set(saved.map((n) => n.id));
+    const fresh = (req.user.alerts ?? []).filter((n) => n && !have.has(n.id));
+    res.json({ notifications: [...fresh, ...saved].slice(0, 100) });
   }));
 
   // The signed-in person's own list: only known fields are kept, nobody else can read or write it.
@@ -459,15 +747,62 @@ export function createApp({
     const list = req.body?.notifications;
     if (!Array.isArray(list) || list.length > 100) return res.status(400).json({ error: 'Send up to 100 notifications.' });
     const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+    const ids = new Set();
     const clean = list
-      .filter((n) => n && typeof n.id === 'string' && n.id)
+      .filter((n) => n && typeof n.id === 'string' && n.id && !ids.has(n.id) && ids.add(n.id)) // one entry per id
       .map((n) => ({
         id: text(n.id, 160), title: text(n.title, 160), description: text(n.description, 300), timestamp: text(n.timestamp, 40),
         type: ['goal', 'message', 'session', 'consent', 'system'].includes(n.type) ? n.type : 'system', read: n.read === true,
         ...(n.at ? { at: text(n.at, 40) } : {}), ...(n.contactId ? { contactId: text(n.contactId, 40) } : {}),
+        ...(n.childId ? { childId: text(n.childId, 120) } : {}),
+        ...(n.titleAr ? { titleAr: text(n.titleAr, 160) } : {}), ...(n.descriptionAr ? { descriptionAr: text(n.descriptionAr, 300) } : {}),
       }));
-    await User.updateOne({ _id: req.user._id }, { $set: { notifications: clean } });
+    // What the device now holds leaves the waiting list; anything that arrived meanwhile stays for the next fetch.
+    await User.updateOne({ _id: req.user._id }, { $set: { notifications: clean }, $pull: { alerts: { id: { $in: clean.map((n) => n.id) } } } });
     res.json({ ok: true });
+  }));
+
+  /* ---------------- phone alerts ---------------- */
+  // The phone app registers its Expo push token after sign-in and removes it on sign-out.
+  const PUSH_TOKEN = /^Expo(nent)?PushToken\[[\w-]{10,200}\]$/;
+  app.post('/api/me/push-token', requireAuth, wrap(async (req, res) => {
+    const token = String(req.body?.token || '');
+    if (!PUSH_TOKEN.test(token)) return res.status(400).json({ error: 'That is not a push token.' });
+    // One phone belongs to one account: a token moves to whoever signed in last on that phone.
+    await User.updateMany({ pushTokens: token, _id: { $ne: req.user._id } }, { $pull: { pushTokens: token } });
+    const tokens = [...(req.user.pushTokens ?? []).filter((t) => t !== token), token].slice(-5);
+    await User.updateOne({ _id: req.user._id }, { $set: { pushTokens: tokens } });
+    res.json({ ok: true });
+  }));
+  app.delete('/api/me/push-token', requireAuth, wrap(async (req, res) => {
+    await User.updateOne({ _id: req.user._id }, { $pull: { pushTokens: String(req.body?.token || '') } });
+    res.json({ ok: true });
+  }));
+  const prefsRow = (u) => ({
+    push: u.prefs?.push !== false,
+    language: u.prefs?.language === 'ar' ? 'ar' : 'en',
+    quietHours: { on: !!u.prefs?.quietHours?.on, start: u.prefs?.quietHours?.start || '21:00', end: u.prefs?.quietHours?.end || '07:00', timeZone: u.prefs?.quietHours?.timeZone || '' },
+    devices: (u.pushTokens ?? []).length,
+  });
+  app.get('/api/me/prefs', requireAuth, wrap(async (req, res) => res.json({ prefs: prefsRow(req.user) })));
+  app.put('/api/me/prefs', requireAuth, wrap(async (req, res) => {
+    const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+    const body = z.object({
+      push: z.boolean().optional(),
+      language: z.enum(['en', 'ar']).optional(),
+      quietHours: z.object({ on: z.boolean(), start: hhmm, end: hhmm, timeZone: z.string().max(60).optional() }).optional(),
+    }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'Use times like 21:00.' });
+    const d = body.data;
+    if (d.quietHours?.timeZone) {
+      try { new Intl.DateTimeFormat('en', { timeZone: d.quietHours.timeZone }); } catch { return res.status(400).json({ error: 'Unknown time zone.' }); }
+    }
+    const set = {};
+    if (d.push !== undefined) set['prefs.push'] = d.push;
+    if (d.language) set['prefs.language'] = d.language;
+    if (d.quietHours) set['prefs.quietHours'] = { on: d.quietHours.on, start: d.quietHours.start, end: d.quietHours.end, timeZone: d.quietHours.timeZone || '' };
+    const u = await User.findByIdAndUpdate(req.user._id, { $set: set }, { returnDocument: 'after' });
+    res.json({ prefs: prefsRow(u) });
   }));
 
   /* ---------------- your data ---------------- */
@@ -534,6 +869,7 @@ export function createApp({
       merged.resolvedBy = req.user.name;
       const aseq = await commit((n, session) => RecordDoc.updateOne({ _id: was._id }, { $set: { data: merged, seq: n, updatedBy: String(req.user._id), updatedAt: new Date() } }, { session }));
       if (AUDITED_COLS.has(col)) await audit(req.user, 'record.write', { col, rid, childId });
+      await notifier.onRecord({ col, rid, childId, was: was.data, next: merged, actor: req.user });
       return res.json({ ok: true, seq: aseq });
     }
     if (policy.org ? childId !== ORG_CHILD : typeof childId !== 'string' || !hasChild(req.user, childId)) return res.status(403).json({ error: policy.org ? 'This belongs to the whole organisation (childId "org").' : 'You do not have access to this child.' });
@@ -551,6 +887,16 @@ export function createApp({
     let next = { ...data, childId };
     const supervises = req.user.role === 'supervisor';
     const was = existing && !existing.deleted ? existing.data : null;
+    if (col === 'homePractice') {
+      const built = await buildHomePractice({ rid, childId, data, was, user: req.user, staff });
+      if (built.error) return res.status(built.status ?? 400).json({ error: built.error });
+      next = built.next;
+    }
+    if (col === 'savedSessions') {
+      const note = clip(next.familyNote, 600);
+      if (note) next.familyNote = note;
+      else delete next.familyNote;
+    }
     // A new session needs an approved goal: the supervisor has not agreed to this goal yet otherwise.
     if (col === 'savedSessions' && !was && !supervises && typeof data.targetId === 'string') {
       const goal = await RecordDoc.findOne({ col: 'targets', rid: data.targetId, childId });
@@ -649,12 +995,37 @@ export function createApp({
       if (staff && THREAD_OWNER[req.user.role] !== next.contactId) next.audience = 'staff';
     }
     if (col === 'messages' && next.attachment !== undefined) {
-      // A photo or voice note travels inside the message. Keep it to a small, real media data URL.
       const at = next.attachment;
-      const okKind = at && typeof at === 'object' && ['image', 'audio'].includes(at.kind);
-      const okSrc = okKind && typeof at.src === 'string' && new RegExp(`^data:${at.kind}/[\\w.+-]+(;[\\w=.+-]+)*;base64,`).test(at.src) && at.src.length <= 230_000;
-      if (!okSrc) return res.status(400).json({ error: 'That attachment is not a small photo or voice note.' });
-      next.attachment = { kind: at.kind, src: at.src, ...(Number.isFinite(at.seconds) ? { seconds: Math.max(0, Math.min(600, Math.round(at.seconds))) } : {}) };
+      if (at && typeof at === 'object' && typeof at.fileId === 'string' && ['image', 'file'].includes(at.kind)) {
+        // A photo or document uploaded first (PUT /api/chat-files): only one this person sent to this chat counts,
+        // and what the message says about it (name, type, size) is read from the file itself.
+        const file = await ChatFile.findOne({ _id: at.fileId, childId, contactId: next.contactId, uploadedBy: String(req.user._id) }, 'name mime size');
+        if (!file) return res.status(400).json({ error: 'That file has not been uploaded to this chat.' });
+        if (at.kind === 'image' && !file.mime.startsWith('image/')) return res.status(400).json({ error: 'That file is not a photo.' });
+        next.attachment = { kind: at.kind, fileId: file._id, name: file.name, mime: file.mime, size: file.size };
+      } else {
+        // A small photo or voice note travels inside the message. Keep it to a small, real media data URL.
+        const okKind = at && typeof at === 'object' && ['image', 'audio'].includes(at.kind);
+        const okSrc = okKind && typeof at.src === 'string' && new RegExp(`^data:${at.kind}/[\\w.+-]+(;[\\w=.+-]+)*;base64,`).test(at.src) && at.src.length <= 230_000;
+        if (!okSrc) return res.status(400).json({ error: 'That attachment is not a small photo or voice note.' });
+        next.attachment = { kind: at.kind, src: at.src, ...(Number.isFinite(at.seconds) ? { seconds: Math.max(0, Math.min(600, Math.round(at.seconds))) } : {}) };
+      }
+    }
+    if (col === 'messages' && !existing) {
+      delete next.unsent; delete next.unsentAt;
+      // A reply quotes a message from the same chat that this person can see. The quote is copied from it here.
+      const to = next.replyTo && typeof next.replyTo === 'object' && typeof next.replyTo.id === 'string' ? next.replyTo.id : null;
+      delete next.replyTo;
+      const orig = to && /^[\w:.-]{1,128}$/.test(to) ? await RecordDoc.findOne({ col: 'messages', rid: to, childId, deleted: false }).lean() : null;
+      if (orig && orig.data?.contactId === next.contactId && !orig.data.unsent && canSeeRecord(req.user, 'messages', orig.data)) {
+        const oa = orig.data.attachment;
+        next.replyTo = {
+          id: to,
+          senderName: clip(orig.data.senderName, 80) || 'Care team',
+          text: clip(orig.data.contentEn, 160),
+          ...(oa ? { kind: oa.kind, ...(oa.name ? { name: clip(oa.name, 160) } : {}) } : {}),
+        };
+      }
     }
     if (policy.createOnly) {
       if (existing && !existing.deleted) return res.json({ ok: true, seq: existing.seq, duplicate: true }); // retry-safe
@@ -670,6 +1041,7 @@ export function createApp({
       RecordDoc.updateOne({ col, rid }, { $set: { childId, data: next, deleted: false, seq: n, updatedBy: String(req.user._id), updatedAt: new Date() } }, { upsert: true, session })
     );
     if (AUDITED_COLS.has(col)) await audit(req.user, 'record.write', { col, rid, childId });
+    await notifier.onRecord({ col, rid, childId, was, next, actor: req.user });
     res.json({ ok: true, seq });
   }));
 
@@ -677,7 +1049,8 @@ export function createApp({
     if (validate(req, res)) return;
     const { col, rid } = req.params;
     const policy = POLICY[col];
-    const allowed = policy.write === 'parent' ? req.user.role === 'parent' : policy.write === 'supervisor' ? req.user.role === 'supervisor' : isClinical(req.user);
+    const allowed = col === 'homePractice' ? req.user.role === 'parent' // a parent may take back a check-in; staff only reply
+      : policy.write === 'parent' ? req.user.role === 'parent' : policy.write === 'supervisor' ? req.user.role === 'supervisor' : isClinical(req.user);
     if (!allowed || policy.createOnly) return res.status(403).json({ error: 'You cannot delete this.' });
     const existing = await RecordDoc.findOne({ col, rid });
     if (!existing) return res.json({ ok: true });
@@ -752,7 +1125,68 @@ export function createApp({
     res.json({ ok: true });
   }));
 
-  registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audit, staffInviteCode, sendStaffSetup });
+  /* ---------------- chat photos and documents ---------------- */
+  // Uploaded first, then sent: the message carries only the file's id. Who can open it follows the message:
+  // whoever can see the message in the chat (a parent never sees a team-only note) and the person who sent it.
+  app.put('/api/chat-files/:id', requireAuth, express.raw({ type: () => true, limit: MAX_CHAT_FILE }), wrap(async (req, res) => {
+    if (!fileId(req, res)) return;
+    if (isAdmin(req.user)) return res.status(403).json({ error: 'Administrators manage accounts, not chats.' });
+    const childId = String(req.query.childId || '');
+    const contactId = String(req.query.contactId || '');
+    if (!hasChild(req.user, childId)) return res.status(403).json({ error: 'You do not have access to this child.' });
+    if (!THREAD_IDS.includes(contactId)) return res.status(400).json({ error: 'Choose which chat this file belongs to.' });
+    if (!isStaff(req.user) && !(await getSettings()).policy.parentMessaging) return res.status(403).json({ error: 'Messaging for families is switched off by your administrator.' });
+    if (isClinical(req.user) && (await Child.exists({ _id: childId, archived: true }))) return res.status(409).json({ error: 'This case is archived and read-only.' });
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const body = req.body;
+    if (!CHAT_MIMES[mime]) return res.status(415).json({ error: 'Send a photo (JPG, PNG, WebP), a PDF, or a Word, Excel or PowerPoint file.' });
+    if (!Buffer.isBuffer(body) || body.length < 16) return res.status(400).json({ error: 'That file is empty.' });
+    if (!CHAT_MIMES[mime](body)) return res.status(415).json({ error: 'That file is not what its name says.' });
+    const was = await ChatFile.findById(req.params.id, 'childId uploadedBy');
+    if (was && (was.childId !== childId || was.uploadedBy !== String(req.user._id))) return res.status(409).json({ error: 'That id is already used.' });
+    if (!was && (await ChatFile.countDocuments({ childId })) >= MAX_CHAT_FILES_PER_CHILD) return res.status(409).json({ error: 'This child’s chats have reached the file limit.' });
+    const name = clip(String(req.query.name || 'file'), 160) || 'file';
+    await ChatFile.findOneAndUpdate({ _id: req.params.id }, { $set: { childId, contactId, uploadedBy: String(req.user._id), name, mime, size: body.length, data: body } }, { upsert: true });
+    res.json({ ok: true, id: req.params.id, name, mime, size: body.length });
+  }));
+
+  app.get('/api/chat-files/:id', requireAuth, wrap(async (req, res) => {
+    if (!fileId(req, res)) return;
+    const file = await ChatFile.findById(req.params.id);
+    if (!file || !hasChild(req.user, file.childId)) return res.status(404).json({ error: 'File not found.' });
+    if (file.uploadedBy !== String(req.user._id)) {
+      const msg = await RecordDoc.findOne({ col: 'messages', childId: file.childId, deleted: false, 'data.attachment.fileId': file._id }).lean();
+      if (!msg || !canSeeRecord(req.user, 'messages', msg.data)) return res.status(404).json({ error: 'File not found.' });
+    }
+    res.set({
+      'Content-Type': file.mime,
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, max-age=86400',
+    });
+    res.send(file.data);
+  }));
+
+  // Delete for everyone: only the sender, within a day. The message stays in the chat as "deleted", without its words or file.
+  app.post('/api/messages/:rid/unsend', requireAuth, wrap(async (req, res) => {
+    const rid = String(req.params.rid);
+    const existing = await RecordDoc.findOne({ col: 'messages', rid });
+    if (!existing || existing.deleted || !hasChild(req.user, existing.childId)) return res.status(404).json({ error: 'Message not found.' });
+    const d = existing.data || {};
+    if (d.senderId !== String(req.user._id)) return res.status(403).json({ error: 'You can only delete your own messages.' });
+    if (d.unsent) return res.json({ ok: true, seq: existing.seq });
+    if (Date.now() - Date.parse(d.createdAt || 0) > UNSEND_WINDOW_MS) return res.status(409).json({ error: 'Messages can be deleted for everyone only within 24 hours.' });
+    const keep = { id: d.id, childId: d.childId, contactId: d.contactId, senderId: d.senderId, senderRole: d.senderRole, senderName: d.senderName, audience: d.audience, createdAt: d.createdAt, contentEn: '', contentAr: '', unsent: true, unsentAt: new Date().toISOString() };
+    const seq = await commit((n, session) => RecordDoc.updateOne({ _id: existing._id }, { $set: { data: keep, seq: n, updatedBy: String(req.user._id), updatedAt: new Date() } }, { session }));
+    if (d.attachment?.fileId) await ChatFile.deleteOne({ _id: d.attachment.fileId, childId: existing.childId });
+    // Its alert goes too, so the words do not stay behind in anyone's bell.
+    const alertId = `n-in-${rid}`;
+    await User.updateMany({ childIds: existing.childId }, { $pull: { alerts: { id: alertId }, notifications: { id: alertId } } });
+    res.json({ ok: true, seq });
+  }));
+
+  registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audit, staffInviteCode, sendStaffSetup, notifier, emailReady: !!codes, securityDefaults: { emailVerification, twoStep } });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
   // eslint-disable-next-line no-unused-vars

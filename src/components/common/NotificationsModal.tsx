@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
+  AlertTriangle,
   Bell, 
   Check, 
   Sparkles, 
@@ -12,6 +13,24 @@ import {
   CheckCheck,
   ChevronRight
 } from 'lucide-react';
+import { tr } from '../../i18n/tr';
+
+/**
+ * Where a notification leads: a tab that exists in this person's portal (each portal has its own tabs).
+ * Home-practice news goes to the family page; goals and sessions to where they are worked on.
+ */
+const tabFor = (role: string | null, n: { id: string; type: string }): string | null => {
+  const homePractice = /^n-(hp|done|task)-/.test(n.id);
+  if (role === 'parent') return homePractice ? 'Home' : ({ message: 'Messages', goal: 'Targets', session: 'Sessions', consent: 'Records' } as Record<string, string>)[n.type] ?? null;
+  if (role === 'supervisor') return ({ goal: 'Review', session: 'Review', message: 'Children', consent: 'Children' } as Record<string, string>)[n.type] ?? null;
+  if (role === 'admin') return 'Home';
+  if (!role) return null;
+  // Therapists and teachers
+  if (homePractice || n.type === 'message' || n.type === 'consent') return 'Family';
+  if (n.type === 'goal') return role === 'teacher' ? 'Students' : 'Targets';
+  if (n.type === 'session') return 'Today';
+  return null;
+};
 
 export const NotificationsModal: React.FC = () => {
   const { 
@@ -23,6 +42,9 @@ export const NotificationsModal: React.FC = () => {
     markAllNotificationsAsRead,
     setActiveTab,
     setActiveContactId,
+    setSelectedChildId,
+    childrenList,
+    role,
     language 
   } = useApp();
 
@@ -32,18 +54,16 @@ export const NotificationsModal: React.FC = () => {
   if (!isNotificationsOpen) return null;
 
   const filtered = notifications.filter(n => filter === 'all' || !n.read);
+  const showAlerts = ['behavior', 'speech', 'ot', 'remedial', 'teacher', 'supervisor'].includes(role ?? '');
+  const medicalAlertsList = showAlerts ? childrenList.filter((c) => !!c.medicalAlerts?.trim()) : [];
 
   const handleNotificationClick = (notif: typeof notifications[0]) => {
     markNotificationAsRead(notif.id);
     setIsNotificationsOpen(false);
-    if (notif.type === 'message') {
-      setActiveTab('Messages');
-      setActiveContactId(notif.contactId ?? null);
-    } else if (notif.type === 'goal') {
-      setActiveTab('Home');
-    } else if (notif.type === 'session') {
-      setActiveTab('Progress');
-    }
+    if (notif.childId && childrenList.some(c => c.id === notif.childId)) setSelectedChildId(notif.childId);
+    const tab = tabFor(role, notif);
+    if (tab) setActiveTab(tab);
+    if (notif.type === 'message' && role === 'parent') setActiveContactId(notif.contactId ?? null);
   };
 
   const getIcon = (type: string) => {
@@ -133,7 +153,24 @@ export const NotificationsModal: React.FC = () => {
 
         {/* Notification Items List */}
         <div className="p-4 overflow-y-auto space-y-2.5 flex-1 divide-y divide-gray-100 dark:divide-gray-800">
-          {filtered.length === 0 ? (
+          {medicalAlertsList.length > 0 && (
+            <div className="space-y-2 pb-2" data-testid="active-child-medical-alert">
+              {medicalAlertsList.map((c) => (
+                <div
+                  key={`alert-${c.id}`}
+                  role="note"
+                  className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-600/50 dark:bg-amber-400/10 dark:text-amber-100"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <b className="block mb-0.5">{tr('Medical alerts & allergies')} ({c.preferredName || c.name})</b>
+                    <span className="break-words leading-relaxed" dir="auto">{c.medicalAlerts}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {filtered.length === 0 && medicalAlertsList.length === 0 ? (
             <div className="text-center py-8 text-xs text-[#6B6785]">
               {isAr ? 'لا توجد إشعارات جديدة' : 'No notifications to display'}
             </div>
@@ -153,14 +190,14 @@ export const NotificationsModal: React.FC = () => {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-0.5">
                     <h4 className="text-xs font-bold text-[#1F1B3A] dark:text-white truncate">
-                      {item.title}
+                      {(isAr && item.titleAr) || item.title}
                     </h4>
                     <span className="text-[10px] text-[#6B6785] shrink-0 ml-1">
                       {item.at ? new Date(item.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : item.timestamp}
                     </span>
                   </div>
                   <p className="text-xs text-[#6B6785] dark:text-gray-300 line-clamp-2 leading-relaxed">
-                    {item.description}
+                    {(isAr && item.descriptionAr) || item.description}
                   </p>
                   {item.badge && (
                     <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FFF1CC] text-[#B7791F] dark:bg-amber-950 dark:text-amber-300">

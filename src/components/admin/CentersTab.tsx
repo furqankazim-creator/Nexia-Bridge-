@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { tr } from '../../i18n/tr';
-import { ArrowUpRight, Building2, MapPin, Plus, UserRound } from 'lucide-react';
-import { type AdminCenter, type CenterType } from '../../api/client';
+import { ArrowUpRight, Building2, Clock, MapPin, Plus, UserRound } from 'lucide-react';
+import { DEFAULT_GENERAL, DEFAULT_HOURS, type AdminCenter, type CenterType, type OrgHours } from '../../api/client';
 import type { AdminData } from './useAdminData';
-import { AccountStatus, BTN, BTN_GHOST, BTN_DANGER, CARD, CENTER_TYPE_LABEL, Empty, Field, INPUT, Pill, Sheet, SheetFooter } from './adminUi';
+import { AccountStatus, BTN, BTN_GHOST, BTN_DANGER, CARD, CENTER_TYPE_LABEL, DAYS, Empty, Field, INPUT, Pill, Sheet, SheetFooter, TIME_ZONES } from './adminUi';
 
 type CentreRole = 'admin' | 'supervisor';
 interface Props { data: AdminData; orgWide: boolean; startAdding?: boolean; onAddPerson: (group: CentreRole, centerId: string) => void; onOpenPerson: (group: CentreRole, userId: string) => void }
@@ -59,7 +59,7 @@ export const CentersTab: React.FC<Props> = ({ data, orgWide, startAdding, onAddP
         })}
       </div>
       {adding && <CenterForm data={data} onClose={() => setAdding(false)} />}
-      {editing && <CenterForm data={data} center={editing} readOnly={!orgWide} onClose={() => setEditing(null)} team={<CentreTeam data={data} center={editing} orgWide={orgWide} onAddPerson={onAddPerson} onOpenPerson={onOpenPerson} />} />}
+      {editing && <CenterForm data={data} center={editing} limited={!orgWide} onClose={() => setEditing(null)} team={<CentreTeam data={data} center={editing} orgWide={orgWide} onAddPerson={onAddPerson} onOpenPerson={onOpenPerson} />} />}
     </div>
   );
 };
@@ -92,8 +92,22 @@ function CentreTeam({ data, center, orgWide, onAddPerson, onOpenPerson }: { data
   );
 }
 
-function CenterForm({ data, center, readOnly = false, onClose, team }: { data: AdminData; center?: AdminCenter; readOnly?: boolean; onClose: () => void; team?: React.ReactNode }) {
+/**
+ * Create or change a centre. A Centre Admin (limited) keeps their own centre's address, contact and opening hours
+ * up to date; its name, type, VAT, time zone and archiving stay with the Super Admin.
+ */
+function CenterForm({ data, center, limited = false, onClose, team }: { data: AdminData; center?: AdminCenter; limited?: boolean; onClose: () => void; team?: React.ReactNode }) {
   const { run, busy } = data;
+  const org = data.settings;
+  const orgHours = org?.hours ?? DEFAULT_HOURS;
+  const orgGeneral = org?.general ?? DEFAULT_GENERAL;
+  const [ownHours, setOwnHours] = useState(!!center?.hours);
+  const [hours, setHours] = useState<OrgHours>(center?.hours ?? { ...orgHours, on: true });
+  const [vat, setVat] = useState(center?.vatPercent == null ? '' : String(center.vatPercent));
+  const [zone, setZone] = useState(center?.timeZone ?? '');
+  const vatNum = Number(vat);
+  const rulesError = ownHours && !hours.days.length ? 'Choose at least one open day.' : ownHours && hours.end <= hours.start ? 'Closing time must be after opening time.'
+    : vat.trim() !== '' && !(vatNum >= 0 && vatNum <= 30) ? 'VAT must be a number from 0 to 30.' : '';
   const [details, setDetails] = useState({
     name: center?.name ?? '',
     type: center?.type ?? 'clinic' as CenterType,
@@ -107,23 +121,20 @@ function CenterForm({ data, center, readOnly = false, onClose, team }: { data: A
   const [tried, setTried] = useState(false);
   const email = details.contactEmail.trim();
   const error = details.name.trim().length < 2 ? 'Give the centre a name.'
-    : email && !/^\S+@[^@\s]+\.\S+$/.test(email) ? 'Enter a valid manager email.' : '';
+    : email && !/^\S+@[^@\s]+\.\S+$/.test(email) ? 'Enter a valid manager email.' : rulesError;
   const update = <K extends keyof typeof details>(key: K, value: typeof details[K]) => {
     setDetails((previous) => ({ ...previous, [key]: value }));
   };
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (readOnly) return;
     setTried(true);
     if (error) return;
-    const body = {
-      ...details, name: details.name.trim(), city: details.city.trim(), address: details.address.trim(),
-      contactName: details.contactName.trim(), contactEmail: email, contactPhone: details.contactPhone.trim(),
-    };
+    const contact = { city: details.city.trim(), address: details.address.trim(), contactRole: details.contactRole, contactName: details.contactName.trim(), contactEmail: email, contactPhone: details.contactPhone.trim(), hours: ownHours ? hours : null };
+    const body = limited ? contact : { ...contact, name: details.name.trim(), type: details.type, vatPercent: vat.trim() === '' ? null : vatNum, timeZone: zone || null };
     const ok = await run(
-      () => center ? data.api.patchCenter(center.id, body) : data.api.createCenter(body),
-      center ? tr('Centre updated.') : tr(`${body.name} created.`),
+      () => center ? data.api.patchCenter(center.id, body) : data.api.createCenter(body as Parameters<typeof data.api.createCenter>[0]),
+      center ? tr('Centre updated.') : tr(`${details.name.trim()} created.`),
     );
     if (ok) onClose();
   }
@@ -132,29 +143,48 @@ function CenterForm({ data, center, readOnly = false, onClose, team }: { data: A
     <Sheet title={center ? center.name : tr('Create a centre')} onClose={onClose}>
       {team}
       <form noValidate className="space-y-5" onSubmit={save}>
-        <fieldset disabled={readOnly} className="grid gap-3 sm:grid-cols-2">
+        {limited && <p className="rounded-xl bg-indigo-50 p-3 text-xs text-indigo-900 dark:bg-indigo-400/10 dark:text-indigo-100" data-testid="centre-limited">{tr("You can update this centre’s address, contact and opening hours. Its name, type, VAT and time zone are set by the Super Admin.")}</p>}
+        <fieldset disabled={limited} className="grid gap-3 sm:grid-cols-2">
           <legend className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><Building2 className={ICON} aria-hidden="true" />{tr(" Centre details")}</legend>
           <Field label={tr("Centre name")}><input value={details.name} onChange={(e) => update('name', e.target.value)} maxLength={80} className={INPUT} dir="auto" /></Field>
           <Field label={tr("Type")}><select aria-label={tr("Centre type")} value={details.type} onChange={(e) => update('type', e.target.value as CenterType)} className={INPUT}>{(Object.keys(CENTER_TYPE_LABEL) as CenterType[]).map((type) => <option key={type} value={type}>{tr(CENTER_TYPE_LABEL[type])}</option>)}</select></Field>
         </fieldset>
-        <fieldset disabled={readOnly} className="space-y-3">
+        <fieldset className="space-y-3">
           <legend className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><MapPin className={ICON} aria-hidden="true" />{tr(" Location ")}<span className="text-xs font-normal text-[#6B6785] dark:text-indigo-200">{tr("Optional")}</span></legend>
           <Field label={tr("City or area")}><input value={details.city} onChange={(e) => update('city', e.target.value)} maxLength={80} className={INPUT} dir="auto" /></Field>
           <Field label={tr("Street address")}><textarea value={details.address} onChange={(e) => update('address', e.target.value)} maxLength={240} rows={2} className={INPUT} dir="auto" /></Field>
         </fieldset>
-        <fieldset disabled={readOnly} className="grid gap-3 sm:grid-cols-2">
-          <legend className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><UserRound className={ICON} aria-hidden="true" />{tr(" Centre manager ")}<span className="text-xs font-normal text-[#6B6785] dark:text-indigo-200">{tr("Optional")}</span></legend>
+        <fieldset className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><UserRound className={ICON} aria-hidden="true" />{tr(" Centre contact ")}<span className="text-xs font-normal text-[#6B6785] dark:text-indigo-200">{tr("Optional")}</span></legend>
+          <p className="text-xs text-[#6B6785] dark:text-indigo-200 sm:col-span-2">{tr("Families of this centre see this phone, email and address, and they print on its invoices. Left empty, the organisation’s are used.")}</p>
           <Field label={tr("Manager name")}><input value={details.contactName} onChange={(e) => update('contactName', e.target.value)} maxLength={80} className={INPUT} dir="auto" /></Field>
           <Field label={tr("Manager email")}><input type="email" value={details.contactEmail} onChange={(e) => update('contactEmail', e.target.value)} maxLength={160} className={INPUT} /></Field>
           <Field label={tr("Manager phone")}><input type="tel" value={details.contactPhone} onChange={(e) => update('contactPhone', e.target.value)} maxLength={40} className={INPUT} /></Field>
         </fieldset>
-        {!readOnly && <p className="text-xs text-[#6B6785] dark:text-indigo-200">{tr("These are contact details only. ")}{center ? tr('To give the manager a login, use Add Centre Admin above.') : tr('After creating the centre, open it to add its Centre Admin and Supervisor.')}</p>}
+        <fieldset className="space-y-3" data-testid="centre-rules">
+          <legend className="mb-3 flex items-center gap-2 font-heading text-sm font-semibold"><Clock className={ICON} aria-hidden="true" />{tr(" Opening hours, VAT and time zone")}</legend>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" data-testid="own-hours" checked={ownHours} onChange={(e) => setOwnHours(e.target.checked)} className="mt-1" /><span><b>{tr("This centre has its own opening hours")}</b><span className="block text-xs text-[#6B6785] dark:text-indigo-200">{tr("Off: the organisation’s hours apply")} ({orgHours.on ? `${orgHours.days.map((d) => tr(DAYS[d])).join(', ')} ${orgHours.start}–${orgHours.end}` : tr('not limited')}).</span></span></label>
+          {ownHours && <div className="space-y-3 rounded-xl border border-[#E8E2D9] p-3 dark:border-[#38325E]">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="centre-hours-on" checked={hours.on} onChange={(e) => setHours({ ...hours, on: e.target.checked })} />{tr("Only book inside these hours")}</label>
+            <div className="flex flex-wrap gap-1.5">{DAYS.map((d, i) => { const on = hours.days.includes(i); return <button key={d} type="button" aria-pressed={on} data-testid={`cday-${i}`} onClick={() => setHours({ ...hours, days: on ? hours.days.filter((x) => x !== i) : [...hours.days, i].sort() })} className={`min-h-10 min-w-12 rounded-xl border px-3 text-sm font-semibold ${on ? 'border-[#4F46E5] bg-[#4F46E5] text-white' : 'border-[#E8E2D9] bg-white text-[#6B6785] dark:border-[#38325E] dark:bg-[#1A1633] dark:text-indigo-200'}`}>{tr(d)}</button>; })}</div>
+            <div className="grid max-w-sm grid-cols-2 gap-2">
+              <Field label={tr("Opens")}><input aria-label={tr("Opens")} data-testid="centre-open" type="time" value={hours.start} onChange={(e) => setHours({ ...hours, start: e.target.value })} className={INPUT} /></Field>
+              <Field label={tr("Closes")}><input aria-label={tr("Closes")} data-testid="centre-close" type="time" value={hours.end} onChange={(e) => setHours({ ...hours, end: e.target.value })} className={INPUT} /></Field>
+            </div>
+          </div>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={tr("VAT % for this centre")}><input aria-label={tr("VAT % for this centre")} data-testid="centre-vat" disabled={limited} inputMode="decimal" dir="ltr" value={vat} onChange={(e) => setVat(e.target.value)} placeholder={tr(`Organisation: ${orgGeneral.vatPercent}%`)} className={INPUT} /></Field>
+            <Field label={tr("Time zone for this centre")}><select aria-label={tr("Time zone for this centre")} data-testid="centre-zone" disabled={limited} value={zone} onChange={(e) => setZone(e.target.value)} className={INPUT}><option value="">{tr(`Same as organisation (${orgGeneral.timeZone})`)}</option>{(zone && !TIME_ZONES.includes(zone) ? [zone, ...TIME_ZONES] : TIME_ZONES).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</select></Field>
+          </div>
+          <p className="text-xs text-[#6B6785] dark:text-indigo-200">{tr("Leave VAT empty to use the organisation’s rate. A new rate applies to new invoices only.")}</p>
+        </fieldset>
+        {!limited && <p className="text-xs text-[#6B6785] dark:text-indigo-200">{tr("These are contact details only. ")}{center ? tr('To give the manager a login, use Add Centre Admin above.') : tr('After creating the centre, open it to add its Centre Admin and Supervisor.')}</p>}
         <SheetFooter error={tried ? error : ''}>
-          <button type="button" onClick={onClose} className={BTN_GHOST}>{readOnly ? tr('Close') : tr('Cancel')}</button>
-          {center && !readOnly && <button type="button" disabled={busy} className={center.archived ? BTN_GHOST : BTN_DANGER} onClick={async () => {
+          <button type="button" onClick={onClose} className={BTN_GHOST}>{tr('Cancel')}</button>
+          {center && !limited && <button type="button" disabled={busy} className={center.archived ? BTN_GHOST : BTN_DANGER} onClick={async () => {
             if (await run(() => data.api.patchCenter(center.id, { archived: !center.archived }), center.archived ? tr('Centre restored.') : tr('Centre archived.'))) onClose();
           }}>{center.archived ? tr('Restore') : tr('Archive')}</button>}
-          {!readOnly && <button type="submit" disabled={busy} className={BTN}>{center ? tr('Save changes') : tr('Create centre')}</button>}
+          <button type="submit" disabled={busy} className={BTN}>{center ? tr('Save changes') : tr('Create centre')}</button>
         </SheetFooter>
       </form>
     </Sheet>

@@ -95,9 +95,17 @@ export interface WeeklyStats {
   byType: { type: WhType; asked: number; independent: number }[];
 }
 
+export const normalizeQuestionResult = (r: unknown): '+' | 'P' | '-' | null => {
+  if (r === '+' || r === 'independent') return '+';
+  if (r === 'P' || r === 'prompted') return 'P';
+  if (r === '-' || r === '−' || r === 'incorrect') return '-';
+  return null;
+};
+
 export const weeklyStats = (set: WeeklyQuestionSet | undefined): WeeklyStats => {
   const qs: WeeklyQuestion[] = set?.questions ?? [];
-  const asked = qs.filter((q) => q.result !== null);
+  const norm = qs.map((q) => ({ ...q, result: normalizeQuestionResult(q.result) }));
+  const asked = norm.filter((q) => q.result !== null);
   const independent = asked.filter((q) => q.result === '+').length;
   return {
     asked: asked.length,

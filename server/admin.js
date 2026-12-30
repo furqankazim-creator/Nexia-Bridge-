@@ -3,11 +3,11 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { User, Child, Center, Invoice, AuditLog, Counter, FIRST_OWNER_ID, ROLES, CENTER_TYPES, INVOICE_STATUSES, CHILD_GENDERS, CHILD_SUPPORT_LEVELS } from './models.js';
 import { accessMatrix } from './policy.js';
-import { getSettings, saveSettings, seatsUsed, settingsPatch } from './settings.js';
+import { getSettings, saveSettings, seatsUsed, settingsPatch, invoiceMoney, settingsForCentre, validTimeZone } from './settings.js';
 
 export const userRow = (u) => ({
   id: String(u._id), name: u.name, email: u.email, role: u.role, childIds: u.childIds, disabled: !!u.disabled, pending: !!u.pending, mustChangePassword: !!u.mustChangePassword,
-  centerId: u.centerId ?? null, scope: u.scope ?? 'assigned', title: u.title ?? '', phone: u.phone ?? '', createdAt: u.createdAt,
+  centerId: u.centerId ?? null, scope: u.scope ?? 'assigned', title: u.title ?? '', phone: u.phone ?? '', avatar: u.avatar ?? '', createdAt: u.createdAt,
   specialty: u.specialty, registrationNumber: u.registrationNumber, registrationAuthority: u.registrationAuthority,
 });
 export const childProfileFields = (c) => ({
@@ -49,9 +49,10 @@ const centerRow = (c) => ({
   id: c._id, name: c.name, type: c.type, archived: !!c.archived,
   city: c.city, address: c.address,
   contactRole: c.contactRole, contactName: c.contactName, contactEmail: c.contactEmail, contactPhone: c.contactPhone,
+  hours: c.hours ?? null, vatPercent: c.vatPercent ?? null, timeZone: c.timeZone ?? null,
 });
 const invoiceRow = (i) => ({
-  id: String(i._id), number: i.number, centerId: i.centerId ?? null, childId: i.childId ?? null, description: i.description, amount: i.amount,
+  id: String(i._id), number: i.number, centerId: i.centerId ?? null, childId: i.childId ?? null, description: i.description, amount: i.amount, ...invoiceMoney(i),
   currency: i.currency, status: i.status, dueDate: i.dueDate ?? null, issuedAt: i.issuedAt ?? null, paidAt: i.paidAt ?? null, createdAt: i.createdAt,
 });
 
@@ -79,7 +80,7 @@ export async function syncScopedAccess() {
   }
 }
 
-export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audit, staffInviteCode, sendStaffSetup }) {
+export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audit, staffInviteCode, sendStaffSetup, notifier, emailReady = false, securityDefaults = { emailVerification: false, twoStep: 'off' } }) {
   const guard = [requireAuth, requireAdmin];
   const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
@@ -113,12 +114,26 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
     contactName: z.string().trim().max(80).optional(),
     contactEmail: z.string().trim().max(160).pipe(z.email().or(z.literal(''))).optional(),
     contactPhone: z.string().trim().max(40).optional(),
+    // null = use the organisation's (Settings)
+    hours: z.object({
+      on: z.boolean(),
+      days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    }).refine((h) => h.end > h.start).nullable().optional(),
+    vatPercent: z.number().min(0).max(30).nullable().optional(),
+    timeZone: z.string().max(60).refine(validTimeZone).nullable().optional(),
   });
+  // What a Centre Admin may change about their own centre. Name, type, archiving, VAT and time zone stay with the Super Admin.
+  const CENTRE_ADMIN_FIELDS = ['city', 'address', 'contactRole', 'contactName', 'contactEmail', 'contactPhone', 'hours'];
   const centerBody = centerDetails.extend({ name: z.string().trim().min(2).max(80), type: z.enum(CENTER_TYPES) });
   const centerError = (res, result) => {
     const field = result.error.issues[0].path[0];
     return bad(res, field === 'name' || field === 'type' ? 'Give the centre a name and choose its type.'
-      : field === 'contactEmail' ? 'Enter a valid manager email or leave it blank.' : 'Check the centre location and manager details.');
+      : field === 'contactEmail' ? 'Enter a valid manager email or leave it blank.'
+      : field === 'hours' ? 'Check the opening hours: choose at least one day, and close after you open.'
+      : field === 'vatPercent' ? 'VAT must be a number from 0 to 30.'
+      : field === 'timeZone' ? 'Unknown time zone.' : 'Check the centre location and manager details.');
   };
   app.post('/api/admin/centers', ...guard, wrap(async (req, res) => {
     if (needOrgWide(req, res)) return;
@@ -132,9 +147,9 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
   }));
 
   app.patch('/api/admin/centers/:id', ...guard, wrap(async (req, res) => {
-    if (needOrgWide(req, res)) return;
     const c = await Center.findById(req.params.id);
-    if (!c) return bad(res, 'Centre not found.', 404);
+    if (!c || !(orgWide(req) || c._id === myCenter(req))) return bad(res, 'Centre not found.', 404);
+    if (!orgWide(req) && Object.keys(req.body ?? {}).some((k) => !CENTRE_ADMIN_FIELDS.includes(k))) return bad(res, 'Only the Super Admin can change a centre’s name, type, VAT, time zone or archive it.', 403);
     const p = centerDetails.safeParse(req.body ?? {});
     if (!p.success) return centerError(res, p);
     const { name, type, archived } = req.body || {};
@@ -442,7 +457,7 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
   const invScope = (req, i) => orgWide(req) || i.centerId === myCenter(req);
   app.get('/api/admin/invoices', ...guard, wrap(async (req, res) => {
     const list = (await Invoice.find().sort({ createdAt: -1 })).filter((i) => invScope(req, i));
-    const sum = (st) => Math.round(list.filter((i) => i.status === st).reduce((a, i) => a + i.amount, 0) * 100) / 100;
+    const sum = (st) => Math.round(list.filter((i) => i.status === st).reduce((a, i) => a + invoiceMoney(i).total, 0) * 100) / 100;
     res.json({ invoices: list.map(invoiceRow), totals: { draft: sum('draft'), outstanding: sum('issued'), paid: sum('paid') } });
   }));
 
@@ -463,8 +478,10 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
     if (child) { if (!childInScope(req, child)) return bad(res, 'That child is outside your scope.', 403); centerId = child.centerId ?? centerId; }
     if (!orgWide(req)) centerId = myCenter(req);
     if (centerId && !(await Center.exists({ _id: centerId }))) return bad(res, 'Unknown centre.');
+    // Currency and, when no due date was sent, the payment terms come from Settings → General.
+    const { general } = await settingsForCentre(child?.centerId ?? centerId); // a centre's own VAT, if it has one
     const n = (await Counter.findOneAndUpdate({ _id: 'invoice' }, { $inc: { n: 1 } }, { upsert: true, returnDocument: 'after' })).n;
-    const i = await Invoice.create({ number: `INV-${String(n).padStart(4, '0')}`, centerId, childId: child?._id ?? null, description: d.description, amount: Math.round(d.amount * 100) / 100, dueDate: d.dueDate ?? undefined, createdBy: String(req.user._id) });
+    const i = await Invoice.create({ number: `${general.invoicePrefix || 'INV-'}${String(n).padStart(4, '0')}`, vatPercent: general.vatPercent || 0, centerId, childId: child?._id ?? null, description: d.description, amount: Math.round(d.amount * 100) / 100, currency: general.currency, dueDate: d.dueDate === undefined && general.invoiceDueDays ? new Date(Date.now() + general.invoiceDueDays * 86_400_000).toISOString().slice(0, 10) : d.dueDate ?? undefined, createdBy: String(req.user._id) });
     await audit(req.user, 'admin.create_invoice', { number: i.number, amount: i.amount });
     res.status(201).json({ invoice: invoiceRow(i) });
   }));
@@ -485,15 +502,17 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
       if (status === 'issued') i.issuedAt = new Date();
       if (status === 'paid') i.paidAt = new Date();
     }
+    const nowIssued = status === 'issued';
     await i.save();
     await audit(req.user, 'admin.update_invoice', { number: i.number, status: i.status });
+    if (nowIssued) await notifier?.onInvoiceIssued(i, req.user);
     res.json({ invoice: invoiceRow(i) });
   }));
 
   /* ----- organisation settings and subscription ----- */
   app.get('/api/admin/settings', ...guard, wrap(async (req, res) => {
     const s = await getSettings();
-    res.json({ settings: { ...s, staffCode: orgWide(req) ? s.staffCode || staffInviteCode : null }, seatsUsed: await seatsUsed(), canEdit: orgWide(req), staffSetupEmail: !!sendStaffSetup });
+    res.json({ settings: { ...s, staffCode: orgWide(req) ? s.staffCode || staffInviteCode : null }, seatsUsed: await seatsUsed(), canEdit: orgWide(req), staffSetupEmail: !!sendStaffSetup, emailReady, securityDefaults });
   }));
 
   app.patch('/api/admin/settings', ...guard, wrap(async (req, res) => {
@@ -503,10 +522,14 @@ export function registerAdminRoutes(app, { requireAuth, requireAdmin, wrap, audi
     const cur = await getSettings();
     const d = p.data;
     if (d.plan?.seats !== undefined && d.plan.seats < (await seatsUsed())) return bad(res, `${await seatsUsed()} seats are in use. Switch people off first, or keep at least that many seats.`);
-    const next = { ...cur, name: d.name ?? cur.name, plan: { ...cur.plan, ...(d.plan ?? {}) }, access: { ...cur.access, ...(d.access ?? {}) }, policy: { ...cur.policy, ...(d.policy ?? {}) } };
+    const next = { ...cur, name: d.name ?? cur.name, plan: { ...cur.plan, ...(d.plan ?? {}) }, access: { ...cur.access, ...(d.access ?? {}) }, policy: { ...cur.policy, ...(d.policy ?? {}) }, general: { ...cur.general, ...(d.general ?? {}) }, hours: { ...cur.hours, ...(d.hours ?? {}) }, security: { ...cur.security, ...(d.security ?? {}) } };
+    if (next.hours.end <= next.hours.start) return bad(res, 'Closing time must be after opening time.');
+    next.hours.days = [...new Set(next.hours.days)].sort();
+    if (d.general?.logo !== undefined && d.general.logo !== cur.general.logo) next.general.logoAt = Date.now();
+    if (d.security && !emailReady && (next.security.emailVerification || (next.security.twoStep && next.security.twoStep !== 'off'))) return bad(res, 'Email sending is not set up on the server, so sign-in codes cannot be sent.');
     await saveSettings(next);
     await audit(req.user, 'admin.update_settings', { changed: Object.keys(d) });
-    res.json({ settings: { ...next, staffCode: next.staffCode || staffInviteCode }, seatsUsed: await seatsUsed(), canEdit: true });
+    res.json({ settings: { ...next, staffCode: next.staffCode || staffInviteCode }, seatsUsed: await seatsUsed(), canEdit: true, staffSetupEmail: !!sendStaffSetup, emailReady, securityDefaults });
   }));
 
   app.post('/api/admin/settings/staff-code', ...guard, wrap(async (req, res) => {

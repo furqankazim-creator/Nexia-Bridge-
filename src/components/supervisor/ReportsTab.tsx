@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { tr, uiLocale } from '../../i18n/tr';
 import { printHtml } from '../../utils/phoneBridge';
+import { letterhead } from '../../utils/letterhead';
 import { Copy, FileDown, Send } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { SavedReport } from '../../types';
@@ -67,7 +68,7 @@ export const ReportsTab: React.FC = () => {
   const copy = async () => { try { await navigator.clipboard.writeText(text()); app.showNotification(tr('Report copied.')); } catch { app.showNotification(tr('Copy is not available here.')); } };
   const exportPdf = () => {
     const rows = stats.children.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.goals}</td><td>${c.mastered}</td><td>${c.sessions}</td><td>${pct(c.avgAccuracy)}</td></tr>`).join('');
-    const html = (`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}" lang="${isAr ? 'ar' : 'en'}"><head><meta charset="utf-8"><title>${esc(orgName)} report</title><style>body{font-family:system-ui,Arial,sans-serif;margin:32px;line-height:1.55;color:#1F1B3A}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #ccc;padding:6px 8px;font-size:13px;text-align:start}pre{white-space:pre-wrap;font-family:inherit}</style></head><body><h1>${esc(orgName)}</h1><p>${esc(shortDate(from))} – ${esc(shortDate(to))} · ${esc(scope)}</p><table><tr><th>${isAr ? 'الطفل' : 'Child'}</th><th>${isAr ? 'الأهداف' : 'Goals'}</th><th>${isAr ? 'المتقنة' : 'Mastered'}</th><th>${isAr ? 'الجلسات' : 'Sessions'}</th><th>${isAr ? 'الدقة' : 'Accuracy'}</th></tr>${rows}</table><pre dir="auto">${esc(text())}</pre></body></html>`);
+    const html = (`<!doctype html><html dir="${isAr ? 'rtl' : 'ltr'}" lang="${isAr ? 'ar' : 'en'}"><head><meta charset="utf-8"><title>${esc(orgName)} report</title><style>body{font-family:system-ui,Arial,sans-serif;margin:32px;line-height:1.55;color:#1F1B3A}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #ccc;padding:6px 8px;font-size:13px;text-align:start}pre{white-space:pre-wrap;font-family:inherit}</style></head><body>${letterhead(app.org, orgName)}<p>${esc(shortDate(from))} – ${esc(shortDate(to))} · ${esc(scope)}</p><table><tr><th>${isAr ? 'الطفل' : 'Child'}</th><th>${isAr ? 'الأهداف' : 'Goals'}</th><th>${isAr ? 'المتقنة' : 'Mastered'}</th><th>${isAr ? 'الجلسات' : 'Sessions'}</th><th>${isAr ? 'الدقة' : 'Accuracy'}</th></tr>${rows}</table><pre dir="auto">${esc(text())}</pre></body></html>`);
     if (printHtml(html, `${orgName} report`) === 'blocked') app.showNotification(tr('Your browser blocked the print window. Allow pop-ups, or copy the text instead.'));
   };
   const shareToParents = () => {

@@ -29,7 +29,7 @@ This file explains how the system works and how the screens are built. For a pic
 | Remedial | Remedial teacher | Plan, goals, graphs, notes, Family |
 | Teacher | Classroom teacher | Today, students, notes, Family |
 | Supervisor | Clinical supervisor | Review goals and sessions, children, staff observation, reports, templates |
-| Administrator | Centre or organisation manager | Home, Portals, Cases, Centers, Billing, Settings |
+| Administrator | Centre or organisation manager | Home, Portals, Families, Centers, Billing, Settings |
 
 The bottom bar is on phones; on a computer it becomes a menu on the left. Behavior, Speech, OT, Remedial and Teacher all have a **Family** tab.
 
@@ -85,7 +85,7 @@ Messages marked as colleague-only are never sent to parents. A parent can only e
 ## 6. What each portal's pages do
 
 ### Parent
-Home, Progress, Targets, Sessions, **Records** and Messages, plus Child Mode (a big, simple screen for the child), Arabic and English, and Settings. Notifications are in the bell on top.
+Home, Progress, Targets, Sessions, **Records** and Messages, plus Child Mode (a big, simple screen for the child), Arabic and English, and Settings. The parent sees upcoming appointments and issued/paid invoices for the selected child under Sessions. Notifications are in the bell on top.
 
 ### Behavior therapist
 - **Today:** plan-driven datasheets for the child.
@@ -104,16 +104,25 @@ Today, Checklists, Goals, Graphs, Notes, Family. Tools such as the sensory diet 
 ### Remedial teacher and classroom teacher
 Today, goals or students, graphs, notes and Family. The teacher view is about classroom progress and family communication.
 
+In server mode, the calendar button in the header is available to clinical staff and administrators with child access. Appointments can be seen **By child** or as **My schedule**, given a therapist, changed (rescheduled) or cancelled. The server refuses a booking that clashes with the same therapist's or child's other appointment. Parents see upcoming appointments, with the therapist's name, under Sessions and get a reminder before each one.
+
 ### Supervisor
 Review (goals and sessions waiting), Children, Staff (observation of staff and feedback), Reports, Templates. A supervisor can ask the administrator to change a case's team; the administrator answers it.
 
 ### Administrator
 - **Home:** overview and quick actions.
 - **Portals:** one card per portal; invite a new specialist for the chosen portal.
-- **Cases:** children, team reassignment, transfers, archive.
-- **Centers:** special education, speech therapy and clinic centres.
+- **Families:** one card per child with that child's parents inside it. From the card the administrator adds or edits a parent login, sees the family invite code when no parent is linked yet, reassigns the team, transfers or archives the case. When adding a child, the box **"Next, create the parent login"** opens the parent form straight away with the child already chosen. Search also finds a family by parent name or email. Parents with no active child are listed separately at the bottom.
+- **Centers:** special education, speech therapy and clinic centres. Each centre keeps its address and contact (phone, email, manager); its families see these next to their appointments and invoices, and they print on its invoices (empty = the organisation's). A centre can also have **its own opening hours, VAT % and time zone**; left empty, the organisation's from Settings apply. A **Centre Admin** can update their own centre's address, contact and opening hours; its name, type, VAT, time zone and archiving stay with the Super Admin.
 - **Billing:** invoices (draft, issued, paid, void). It records invoices only and takes no payments.
-- **Settings:** organisation-wide settings, roles, audit log.
+- **Settings:** organisation-wide settings, roles and the audit log, in these sections:
+  - **General:** the **currency** of new invoices and billing totals (old invoices keep theirs), the **default language** a new device opens in (each person can still switch), the **clinic time zone**, the **usual session length** for appointments without an end time, and **when reminders are sent** (1–72 hours before; 24 by default).
+  - **Clinic details:** the **logo** (shown in the app's top bar, on reports, SOAP notes and printed invoices), and the **address, phone and email** parents see next to their appointments and invoices.
+  - **Invoices and tax:** **payment terms** (days until a new invoice is due; 0 = no due date), **VAT %**, the clinic's **tax number** and what invoice numbers **start with** (for example AMC-0001). VAT is added on top of the amount and fixed on each invoice when it is made. Each invoice can be **printed**; with VAT it prints as a tax invoice with the logo and tax number.
+  - **Opening hours:** open days and times in the clinic's time zone. When switched on, the server refuses appointments outside them, and the booking form shows the hours.
+  - **Access and sign-up:** self-registration switches, the staff invite code, and **sign-in security**: confirming the email of new accounts and a **sign-in code by email** (nobody, staff and administrators, or everyone). Both need email sending (SMTP) on the server; without it they are greyed out. "Server default" keeps the value from the server's .env file.
+  - **Care**, **supervision thresholds**, **display** and **account**, as before.
+- In server mode, administrators with child access can use the header calendar button to add or cancel appointments.
 
 ---
 
@@ -156,8 +165,31 @@ Parents can keep their child's medical history in the **Records** tab, even repo
 ## 8b. Notes, dictation and chat
 
 - **Notes:** SOAP-style session notes with an archive. Dictation uses the browser's speech recognition, so it depends on the browser and is not available in the phone app.
-- **Family chat:** a WhatsApp-style chat, text and voice notes only. There is one chat per role (speech, OT, behavior, teacher, supervisor). The parent's list shows the child's real team by name. Unread counts are kept on the server and follow the person to a new device, and the double ticks turn blue when the other side has opened the chat. A therapist writes to the family only in their own chat; a message in another role's chat is a note to colleagues that the parent never receives. Administrators cannot read chats. The supervisor opens a child's chat from **Children → Family chat**.
+- **Family chat:** a WhatsApp-style chat. There is one chat per role (speech, OT, behavior, teacher, supervisor). The parent's list shows the child's real team by name. Unread counts are kept on the server and follow the person to a new device, and the double ticks turn blue when the other side has opened the chat. A therapist writes to the family only in their own chat; a message in another role's chat is a note to colleagues that the parent never receives. Administrators cannot read chats. The supervisor opens a child's chat from **Children → Family chat**.
+- **How the chat screens look:** the same for parents and staff. On a phone you see the list of chats first, then one chat full size, with ← to go back. On a computer or tablet the list sits on the left and the open chat on the right, as in WhatsApp on a computer. The list puts the newest conversation first and shows the time of the last message (the time today, "Yesterday", the weekday, or the date). It also shows the last message, with ✓✓ ticks (blue once read) and the 📷 / 🎤 / 📄 icons, and a green badge with the unread count. Search finds chats by name and by what was written. The filter pills are All / Unread / Therapists / School for parents, and All / Unread for staff. A therapist's **Family → Parent chat** lists every family linked to them, not only the selected child. Opening a chat with unread messages shows a "3 unread messages" line above them and starts there. An empty chat offers ready first messages to tap.
+- **What a chat can carry (like WhatsApp):**
+  - **Photos:** up to 10 at a time from the gallery, or straight from the **camera**, with a caption. They are made smaller before sending (at most 1600 px), and they open full screen.
+  - **Documents:** PDF, Word, Excel and PowerPoint, up to 10 MB each. A PDF opens inside the app; the others are downloaded, or shared from the phone app.
+  - **Voice notes:** up to 30 seconds.
+  - **Reply:** hold a message (or swipe it sideways on a phone; on a computer use the arrow on the message). The reply shows the original message, and tapping that quote jumps to it.
+  - **Delete for everyone:** your own message, within 24 hours. Everyone then sees "This message was deleted"; the words, the file and its alert are removed.
+  - **Copy and save:** copy a message's words, or save its photo or document.
+  - **Quick replies:** the ⚡ button (or typing `/`) shows ready phrases, separate for staff and for parents. Tap one to use it, × to remove it, and "Save what I typed" to add your own. They are kept on that device.
+  - **Share progress:** a therapist can send a goal's progress card (where it is now, the aim, the stage, the last sessions and the next step) or a home task. A parent can share a home task.
+  - **Links and formatting:** web links and emails can be tapped. `*bold*`, `_italic_` and `~struck~` are styled as in WhatsApp.
+  - **Search** a chat (🔍 in the green bar: matches are highlighted, and the arrows move between them), and **Media, links and docs** (the picture icon), which lists everything shared in that chat.
+  - On a computer, a photo or file can be **dragged onto the chat** or pasted into the message box.
+- **How files are kept safe:** in server mode a photo or document is uploaded first and stored apart from the messages. The server checks that the file really is the type its name says. Only the people who can see that message can open it: a parent never opens a file from a team-only note, and another family never opens it. In demo mode files stay on that device.
 - **Home tasks:** the therapist sets a task, the parent ticks it off and can leave a note.
+
+---
+
+## 8c. Notifications, phone alerts and the parent–therapist link
+
+- **Notifications from the server:** in server mode the server itself creates the notifications, so they arrive even if the other person's app was closed. Examples: a new or approved goal, a saved session, a new home task, a chat message, a shared medical record, a supervisor observation, a team request, a behavior plan, an issued invoice, an appointment booked, changed, cancelled or coming up soon, and home practice check-ins and replies. Each one is written in English and Arabic, and tapping it opens the right tab for that person's role and child.
+- **Phone alerts:** the phone app registers for push alerts after login and removes the registration at logout. In **Settings → Notifications** each person can turn phone alerts off and set quiet hours (for example 21:00–07:00 in their own time zone). During quiet hours the alert still appears in the bell but the phone stays silent.
+- **Session summary for the family:** when saving a session the therapist may write a short note for the parents (up to 600 characters). The parent sees it under that session and in recent updates and gets a notification. Administrators do not see it.
+- **Home practice check-ins:** for every home task the parent can log each day's practice: how it went (rating), a note, an optional photo and the day. A small week strip shows which days were practised and the weekly goal (for example "5 days a week"). The therapist who set the task sees the check-ins under **Family → Home tasks**, can enlarge the photo and reply; the parent sees the reply and gets a notification. Only the parent can write or delete a check-in; staff can only reply.
 
 ---
 
@@ -245,8 +277,11 @@ npm run lint         # type check
 
 ## 12. Known limits
 
-- Billing records invoices only and takes no payments.
-- There is no calendar sync, and no push or WhatsApp reminders.
+- Chat: no video files, video calls or message forwarding. Quick replies are kept per device, not per account. A message can be deleted for everyone only within 24 hours.
+- Billing records invoices only and takes no payments. VAT is one rate for the whole clinic; there are no per-item rates or e-invoicing (for example ZATCA QR codes).
+- Appointments have a therapist, clash checks, rescheduling and reminders, but there are no recurring (weekly repeat) bookings and no attendance register.
+- Phone push alerts need the Expo project to be set up once (`eas init`) and only work on a real phone, not a simulator. There is no WhatsApp or SMS delivery.
+- Inside the open app, notifications refresh every 15 seconds.
 - PDF export opens the browser's print window.
 - Dictation depends on the browser's speech service and is unavailable in the phone app.
 - Chat attachments are small.

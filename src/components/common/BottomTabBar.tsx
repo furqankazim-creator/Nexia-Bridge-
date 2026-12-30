@@ -21,8 +21,9 @@ import {
 } from 'lucide-react';
 
 export const BottomTabBar: React.FC = () => {
-  const { role, activeTab, setActiveTab, language, targets, savedSessions, childrenList, teamRequests, unreadFor } = useApp();
+  const { role, activeTab, setActiveTab, language, targets, savedSessions, childrenList, teamRequests, unreadFor, contacts } = useApp();
   const unread = useUnreadForRole();
+  const parentUnread = role === 'parent' ? contacts.reduce((a, c) => a + (c.unreadCount || 0), 0) : 0;
   const feedback = useSupervisorFeedback().total; // what the supervisor sent back, waiting for the therapist
 
   if (!role) return null;
@@ -39,6 +40,7 @@ export const BottomTabBar: React.FC = () => {
   const waitingReview = targets.filter((t) => kidSet.has(t.childId) && t.approvalStatus === 'awaiting_approval').length + savedSessions.filter((s) => kidSet.has(s.childId) && !s.review).length;
   const openRequests = teamRequests.filter((r) => r.status === 'open').length;
   const badgeFor = (id: string): number => {
+    if (role === 'parent' && id === 'Messages') return parentUnread;
     if (role === 'supervisor' && id === 'Review') return waitingReview;
     if (role === 'supervisor' && id === 'Children') return unreadFor('contact-circle');
     if (role === 'admin' && id === 'Home') return openRequests;
@@ -122,42 +124,53 @@ export const BottomTabBar: React.FC = () => {
 
   const tabs = getTabsForRole();
 
-  // Every portal uses the same flat bottom bar (phone) and left menu (computer).
-  // Mobile: Clean flat white bottom bar | Desktop (md+): Left vertical navigation rail
+  // Mobile: Sleek curved-top frosted dock anchored flush to bottom-0 (no content peek-through) | Desktop (md+): Left vertical navigation rail
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 pb-safe bg-white/95 dark:bg-[#1A1733]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#2D284D] md:static md:w-60 lg:w-64 md:shrink-0 md:border-t-0 md:border-e md:pb-0 md:flex md:flex-col">
-      <div className="max-w-md mx-auto md:max-w-none md:mx-0 md:w-full md:p-4">
+    <div className="fixed bottom-0 inset-x-0 z-40 bg-white/96 dark:bg-[#191632]/96 backdrop-blur-2xl border-t border-[#EAE5DC] dark:border-[#2E294D] rounded-t-[24px] shadow-[0_-6px_24px_rgba(23,21,43,0.08)] md:rounded-none md:shadow-none md:static md:w-60 lg:w-64 md:shrink-0 md:border-t-0 md:border-e md:flex md:flex-col">
+      <div className="w-full max-w-md mx-auto px-1.5 pt-2 pb-2 md:max-w-none md:mx-0 md:w-full md:p-4">
         <p className="hidden md:block px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-[#6B6785] dark:text-[#8E8AAB]">
           {isClinicalTherapyRole ? (language === 'ar' ? 'القائمة الإكلينيكية' : 'Clinical Workspace') : (language === 'ar' ? 'التنقل الرئيسي' : 'Navigation')}
         </p>
-        <nav 
-          aria-label={isClinicalTherapyRole ? 'Clinical Navigation' : 'Main navigation'} 
-          className="py-2.5 px-4 flex items-center justify-around md:flex-col md:items-stretch md:justify-start md:p-0 md:gap-1"
+        <nav
+          aria-label={isClinicalTherapyRole ? 'Clinical Navigation' : 'Main navigation'}
+          className="flex items-center justify-around gap-0.5 md:flex-col md:items-stretch md:justify-start md:p-0 md:gap-1"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab.toLowerCase() === tab.id.toLowerCase();
+            const count = badgeFor(tab.id) || (unread > 0 && tab.id === 'Family' ? unread : 0);
 
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative flex-1 min-w-0 flex flex-col items-center justify-center transition-colors md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3.5 md:py-2.5 md:rounded-xl ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`group relative flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-0.5 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/50 active:scale-92 transition-all duration-200 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3.5 md:py-2.5 md:rounded-xl md:active:scale-[0.98] ${
                   isActive
-                    ? 'text-[#4338CA] dark:text-indigo-400 font-bold md:bg-indigo-50 dark:md:bg-indigo-950/50'
-                    : 'text-[#6B7280] dark:text-[#A5A0C2] hover:text-[#1F1B3A] dark:hover:text-white md:hover:bg-[#F4EEE6]/60 dark:md:hover:bg-[#252044] font-medium'
+                    ? 'text-[#4F46E5] dark:text-[#A5B4FC] font-extrabold md:bg-[#EEF2FF] dark:md:bg-[#272252]'
+                    : 'text-[#75718F] dark:text-[#9D99B8] hover:text-[#17152B] dark:hover:text-white md:hover:bg-[#F4F1EA]/70 dark:md:hover:bg-[#252044] font-semibold'
                 }`}
               >
-                <span className="relative">
-                  <Icon className="w-5 h-5 mb-1 md:mb-0" />
-                  {badgeFor(tab.id) > 0 && (
-                    <span className="absolute -top-1.5 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center" data-testid={`badge-${tab.id}`} aria-label={`${badgeFor(tab.id)} waiting`}>{badgeFor(tab.id)}</span>
-                  )}
-                  {unread > 0 && tab.id === 'Family' && (
-                    <span className="absolute -top-1.5 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center" aria-label={`${unread} unread`}>{unread}</span>
+                <span
+                  className={`relative flex items-center justify-center w-10 h-7 rounded-full transition-all duration-200 md:w-auto md:h-auto md:rounded-none md:bg-transparent md:shadow-none ${
+                    isActive
+                      ? 'bg-gradient-to-tr from-[#4F46E5] to-[#6366F1] text-white shadow-[0_4px_12px_rgba(79,70,229,0.34)] md:bg-none md:text-[#4F46E5] dark:md:text-[#A5B4FC]'
+                      : 'bg-transparent group-hover:bg-[#F4F1EA] dark:group-hover:bg-white/5 md:group-hover:bg-transparent'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px] md:w-5 md:h-5" />
+                  {count > 0 && (
+                    <span
+                      className="absolute -top-1 -end-1 md:-top-1.5 md:-end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-bold flex items-center justify-center ring-2 ring-white dark:ring-[#191632] shadow-xs tabular-nums"
+                      data-testid={badgeFor(tab.id) > 0 ? `badge-${tab.id}` : undefined}
+                      aria-label={`${count} unread`}
+                    >
+                      {count > 99 ? '99+' : count}
+                    </span>
                   )}
                 </span>
-                <span className="text-[11px] md:text-sm leading-none">
+                <span className={`text-[9.5px] md:text-sm leading-none truncate max-w-full px-0.5 transition-colors ${isActive ? 'text-[#4F46E5] dark:text-[#A5B4FC]' : ''}`}>
                   {language === 'ar' ? tab.labelAr : tab.labelEn}
                 </span>
               </button>

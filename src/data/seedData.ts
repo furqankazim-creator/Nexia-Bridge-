@@ -598,7 +598,7 @@ export const INITIAL_CONTACTS: ChatContact[] = [
     avatarTextColor: 'text-[#F59E0B] dark:text-amber-300',
     online: true,
     timestamp: 'Oct 11',
-    lastMessage: 'Ahmed used his visual PECS card to request wat...',
+    lastMessage: 'Lama used her visual choice card to request water...',
     unreadCount: 1,
     category: 'school',
     messages: [
@@ -615,6 +615,20 @@ export const INITIAL_CONTACTS: ChatContact[] = [
         isParent: false,
       }
     ]
+  },
+  {
+    id: 'contact-remedial',
+    name: 'Mr. Omar Khaled',
+    roleTitle: 'Remedial & Special Education Specialist',
+    avatarInitial: 'ع',
+    avatarBg: 'bg-[#EDE9FE] dark:bg-violet-950/60',
+    avatarTextColor: 'text-[#7C3AED] dark:text-violet-300',
+    online: true,
+    timestamp: 'Oct 10',
+    lastMessage: 'Reading fluency sprint & sight-word review',
+    unreadCount: 0,
+    category: 'school',
+    messages: []
   },
   {
     id: 'contact-circle',

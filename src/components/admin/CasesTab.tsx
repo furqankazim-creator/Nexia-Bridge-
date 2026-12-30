@@ -1,34 +1,59 @@
 import React, { useState } from 'react';
 import { tr } from '../../i18n/tr';
-import { ArrowUpRight, Copy, Plus, Users } from 'lucide-react';
+import { ArrowUpRight, Copy, Plus, Search, Settings2, UserRound, Users } from 'lucide-react';
 import { type AdminChild, type AdminUser } from '../../api/client';
 import { CASE_FILTER_LABELS, isTherapist, matchesCaseFilter, type CaseFilter } from './workQueue';
 import type { AdminData } from './useAdminData';
 import { ChildProfileForm, ChildProfileSummary, SupportLevelPill } from './ChildDetailForm';
-import { BTN, BTN_GHOST, BTN_DANGER, CARD, Chip, Empty, Field, INPUT, Pill, roleName, Sheet, SheetFooter, eventTitle, friendlyTime } from './adminUi';
+import { AccountStatus, BTN, BTN_GHOST, BTN_DANGER, CARD, Chip, Empty, Field, INPUT, Pill, roleName, Sheet, SheetFooter, eventTitle, friendlyTime } from './adminUi';
 
-interface Props { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; filter: CaseFilter; onFilterChange: (filter: CaseFilter) => void; adding: boolean; onAddingChange: (adding: boolean) => void; onAddParent: (childId: string) => void }
+interface Props { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; filter: CaseFilter; onFilterChange: (filter: CaseFilter) => void; adding: boolean; onAddingChange: (adding: boolean) => void; onAddParent: (childId: string) => void; onEditParent: (u: AdminUser) => void }
 
-interface Ctx { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; onAddParent: (childId: string) => void; setOpen: (k: AdminChild | null) => void }
+interface Ctx { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; onAddParent: (childId: string) => void; onEditParent: (u: AdminUser) => void; setOpen: (k: AdminChild | null) => void }
 
-export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, filter, onFilterChange, adding, onAddingChange, onAddParent }) => {
-  const { users, kids, centers, run, busy, loading, error } = data;
+/** One parent login on a family card: who they are, their account state, tap to manage. */
+const ParentRow: React.FC<{ u: AdminUser; onOpen: () => void }> = ({ u, onOpen }) => (
+  <button type="button" onClick={onOpen} className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-start hover:bg-rose-50 dark:hover:bg-rose-400/10" data-testid="family-parent" aria-label={tr(`Manage ${u.name}`)}>
+    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-rose-400 font-heading text-sm font-bold text-white" aria-hidden="true">{u.name.trim().charAt(0).toUpperCase()}</span>
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-sm font-semibold text-[#1F1B3A] dark:text-white">{u.name}{u.title ? <span className="font-normal text-[#6B6785]"> · {u.title}</span> : null}</span>
+      <span className="block truncate text-[11px] text-[#6B6785]">{u.email}</span>
+    </span>
+    <AccountStatus user={u} />
+    <Settings2 className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+  </button>
+);
+
+export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, filter, onFilterChange, adding, onAddingChange, onAddParent, onEditParent }) => {
+  const { users, kids, centers, loading, error } = data;
   const [showArchived, setShowArchived] = useState(false);
   const [openTeam, setOpenTeam] = useState(false);
   const [open, setOpen] = useState<AdminChild | null>(null);
+  const [query, setQuery] = useState('');
+  const activeOpen = open ? kids.find((x) => x.id === open.id) ?? open : null;
   const hasCentres = centers.some((c) => !c.archived);
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name ?? 'No centre';
   const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && u.childIds.includes(k.id));
   const parentsOf = (k: AdminChild) => users.filter((u) => u.role === 'parent' && u.childIds.includes(k.id));
-  const list = kids.filter((k) => k.archived === showArchived && (showArchived || matchesCaseFilter(k, users, filter)));
+  const filteredByStatus = kids.filter((k) => k.archived === showArchived && (showArchived || matchesCaseFilter(k, users, filter)));
+  const q = query.trim().toLowerCase();
+  const list = q
+    ? filteredByStatus.filter((k) =>
+        [k.name, k.preferredName, k.nationalId, k.diagnosis, k.guardianName, k.guardianPhone, k.school, k.inviteCode, ...parentsOf(k).flatMap((u) => [u.name, u.email])]
+          .some((val) => val && val.toLowerCase().includes(q))
+      )
+    : filteredByStatus;
 
 
 
-  const ctx = { data, orgWide, myCenterId, notify, onAddParent, setOpen };
+  const ctx = { data, orgWide, myCenterId, notify, onAddParent, onEditParent, setOpen };
+  // Parent logins whose children are all archived or gone: still listed, so they can be managed or switched off.
+  const activeIds = new Set(kids.filter((k) => !k.archived).map((k) => k.id));
+  const parentsWithoutChild = users.filter((u) => u.role === 'parent' && !u.childIds.some((id) => activeIds.has(id)));
   return (
     <div className="space-y-4 pb-28 md:pb-12 animate-in fade-in">
       <div className="flex items-center justify-between gap-2">
-        <div><h2 className="font-heading text-2xl font-bold">{tr("Cases")}</h2><p className="text-sm text-[#6B6785]">{tr("Children, their teams and families")}</p></div>
+        <div><h2 className="font-heading text-2xl font-bold">{tr("Families")}</h2><p className="text-sm text-[#6B6785]">{tr("Each child with their parents, care team and details. Add the child first, then the parent login.")}</p></div>
         <button type="button" onClick={() => onAddingChange(true)} className={`${BTN} flex items-center gap-1`} data-testid="add-child"><Plus className="w-4 h-4" />{tr(" Add child")}</button>
       </div>
       {error && <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{error}</p>}
@@ -36,7 +61,13 @@ export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, f
       {!showArchived && <div className="flex flex-wrap gap-2" aria-label={tr("Case filters")}>
         {(Object.keys(CASE_FILTER_LABELS) as CaseFilter[]).map((key) => <Chip key={key} on={filter === key} onClick={() => onFilterChange(key)}>{CASE_FILTER_LABELS[key]}</Chip>)}
       </div>}
-      {list.length === 0 && !loading && <Empty>{showArchived ? tr('No archived cases.') : filter === 'all' ? tr('No children yet. Add the first one.') : tr('No active cases match this filter.')}</Empty>}
+      {kids.length > 3 && (
+        <div className="relative max-w-md">
+          <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-indigo-500" aria-hidden="true" />
+          <input aria-label={tr("Search cases")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search child, parent, ID, guardian or school")} className={`${INPUT} ps-10`} dir="auto" />
+        </div>
+      )}
+      {list.length === 0 && !loading && <Empty>{q ? tr('No cases match your search.') : showArchived ? tr('No archived cases.') : filter === 'all' ? tr('No children yet. Add the first one.') : tr('No active cases match this filter.')}</Empty>}
       <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4">
       {list.map((k) => (
         <article key={k.id} className={`${CARD} flex w-full min-w-0 flex-col items-start gap-3 text-start`} data-testid="case-card" data-archived={k.archived ? 'true' : 'false'}>
@@ -57,19 +88,33 @@ export const CasesTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify, f
             </div>
           )}
           <span className="w-full space-y-1 border-t border-[#E8E2D9] pt-3 text-sm text-[#6B6785] dark:border-[#38325E] dark:text-indigo-200">
+            {(k.school || k.classroom) && <span className="block truncate text-xs" dir="auto">{[k.school, k.classroom].filter(Boolean).join(' · ')}</span>}
+            {k.guardianName && <span className="block truncate text-xs" dir="auto">{tr("Guardian")}: {k.guardianName}{k.guardianPhone ? ` · ${k.guardianPhone}` : ''}</span>}
             <span className="block" data-testid="team-line">{teamOf(k).map((u) => u.name).join(' · ') || tr('No therapist assigned')}</span>
-            <span className="block text-xs">{parentsOf(k).length} {parentsOf(k).length === 1 ? tr('parent') : tr('parents')}{tr(" linked")}</span>
           </span>
+          <div className="w-full space-y-1 rounded-xl bg-rose-50/50 p-2 dark:bg-rose-400/5" data-testid="family-parents">
+            <p className="flex items-center gap-1.5 px-1 text-xs font-bold text-[#1F1B3A] dark:text-white"><UserRound className="size-3.5 text-rose-500" aria-hidden="true" />{tr("Parents")}</p>
+            {parentsOf(k).length > 0
+              ? parentsOf(k).map((u) => <ParentRow key={u.id} u={u} onOpen={() => onEditParent(u)} />)
+              : <p className="px-1 text-xs text-amber-800 dark:text-amber-300">{tr("No parent login yet. Add one, or give the family this code to sign up:")} <span className="font-mono font-bold tracking-wider">{k.inviteCode}</span></p>}
+            {!k.archived && <button type="button" className="flex items-center gap-1 px-1 py-1 text-xs font-bold text-indigo-700 dark:text-indigo-300" onClick={() => onAddParent(k.id)} data-testid="add-parent-login"><Plus className="size-3.5" />{tr("Add parent login")}</button>}
+          </div>
           <div className="mt-auto flex flex-wrap gap-2">
             <button type="button" className={BTN_GHOST} onClick={() => { setOpenTeam(false); setOpen(k); }}>{tr("Open case")}</button>
             {!k.archived && filter === 'no-therapist' && <button type="button" className={BTN} onClick={() => { setOpenTeam(true); setOpen(k); }}>{tr("Assign therapist")}</button>}
-            {!k.archived && filter === 'no-parent' && <button type="button" className={BTN} onClick={() => onAddParent(k.id)}>{tr("Add parent login")}</button>}
           </div>
         </article>
       ))}
       </div>
+      {!showArchived && !q && parentsWithoutChild.length > 0 && (
+        <section className={`${CARD} space-y-2`} data-testid="parents-without-child">
+          <h3 className="font-heading text-sm font-semibold">{tr("Parent logins without an active child")}</h3>
+          <p className="text-xs text-[#6B6785]">{tr("Their children are archived or were removed. Link them to a child, or switch the login off.")}</p>
+          {parentsWithoutChild.map((u) => <ParentRow key={u.id} u={u} onOpen={() => onEditParent(u)} />)}
+        </section>
+      )}
       {adding && <AddForm ctx={ctx} onClose={() => onAddingChange(false)} />}
-      {open && <CaseSheet ctx={ctx} k={open} startWithTeam={openTeam} />}
+      {activeOpen && <CaseSheet key={activeOpen.id} ctx={ctx} k={activeOpen} startWithTeam={openTeam} />}
     </div>
   );
 };
@@ -79,6 +124,7 @@ const AddForm: React.FC<{ ctx: Ctx; onClose: () => void }> = ({ ctx, onClose }) 
   const { users, centers, run, busy } = data;
   const [centerId, setCenterId] = useState(myCenterId ?? '');
   const [pickedTeam, setPickedTeam] = useState<string[]>([]);
+  const [parentNext, setParentNext] = useState(true);
   const close = onClose;
 
   const eligible = users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && !u.disabled && !u.pending && (!u.centerId || !centerId || u.centerId === centerId));
@@ -88,15 +134,21 @@ const AddForm: React.FC<{ ctx: Ctx; onClose: () => void }> = ({ ctx, onClose }) 
     <Sheet title={tr("Add a child")} onClose={close}>
       <ChildProfileForm busy={busy} onCancel={close}
         onSave={async (values) => {
+          let newChildId = '';
           const ok = await run(async () => {
             const created = await data.api.createChild({ ...values, centerId: centerId || null });
+            newChildId = created.id;
             const manual = pickedTeam.filter((id) => {
               const u = users.find((x) => x.id === id);
               return !!u && !auto(u) && (!u.centerId || !centerId || u.centerId === centerId);
             });
             if (manual.length > 0) await data.api.setTeam(created.id, manual);
           }, tr(`${values.name} added.`));
-          if (ok) close();
+          if (ok) {
+            close();
+            // Straight on to the parent's login, so the family is complete in one go.
+            if (parentNext && newChildId) ctx.onAddParent(newChildId);
+          }
         }}
         centreField={centers.some((c) => !c.archived) && (
           <Field label={tr("Centre")} hint={tr("Choose the location responsible for this case.")}>
@@ -110,6 +162,10 @@ const AddForm: React.FC<{ ctx: Ctx; onClose: () => void }> = ({ ctx, onClose }) 
           <div className="space-y-1.5">
             <span className="block text-sm font-semibold">{tr("Assign therapists")}</span>
             <span className="block text-xs text-[#6B6785] dark:text-indigo-200">{tr("Choose who works with this child right away. You can also change the team later.")}</span>
+            <label className="flex items-center gap-2 pt-2 text-sm font-semibold" data-testid="parent-next">
+              <input type="checkbox" checked={parentNext} onChange={(e) => setParentNext(e.target.checked)} className="size-4 accent-indigo-600" />
+              {tr("Next, create the parent login")}
+            </label>
             <div className="flex flex-wrap gap-2 pt-1" data-testid="add-child-team-chips">
               {eligible.length === 0 ? (
                 <span className="text-xs text-[#6B6785]">{tr("No eligible staff.")}</span>
@@ -134,7 +190,7 @@ const AddForm: React.FC<{ ctx: Ctx; onClose: () => void }> = ({ ctx, onClose }) 
 };
 
 export const CaseSheet: React.FC<{ ctx: Ctx; k: AdminChild; startWithTeam?: boolean; editTeam?: boolean }> = ({ ctx, k, startWithTeam, editTeam }) => {
-  const { data, orgWide, notify, onAddParent, setOpen } = ctx;
+  const { data, orgWide, notify, onAddParent, onEditParent, setOpen } = ctx;
   const { users, centers, run, busy } = data;
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name ?? 'No centre';
   const teamOf = (k: AdminChild) => users.filter((u) => u.role !== 'parent' && u.role !== 'admin' && u.role !== 'supervisor' && u.childIds.includes(k.id));
@@ -158,7 +214,8 @@ export const CaseSheet: React.FC<{ ctx: Ctx; k: AdminChild; startWithTeam?: bool
           <div className="rounded-xl bg-[#FAF6F0] dark:bg-[#252044] p-3 space-y-1 text-xs">
             <p><b>{tr("Care team:")}</b> {teamOf(k).map((u) => `${u.name} (${roleName(u.role)})`).join(' · ') || tr('No therapist assigned')}</p>
             {supervisorsOf(k).length > 0 && <p><b>{tr("Supervisors:")}</b> {supervisorsOf(k).map((u) => u.name).join(' · ')}</p>}
-            <p><b>{tr("Parents:")}</b> {parentsOf(k).map((u) => u.name).join(' · ') || tr('None yet')}</p>
+            <p><b>{tr("Parents:")}</b> {parentsOf(k).length ? '' : tr('None yet')}</p>
+            {parentsOf(k).map((u) => <ParentRow key={u.id} u={u} onOpen={() => onEditParent(u)} />)}
             {!k.archived && <button type="button" className={BTN_GHOST} onClick={() => onAddParent(k.id)}>{tr("Add parent login")}</button>}
             <p className="flex items-center gap-2"><b>{tr("Family code:")}</b> <span className="font-mono tracking-wider" data-testid="family-code">{k.inviteCode}</span><button type="button" aria-label={tr("Copy family code")} onClick={async () => { try { await navigator.clipboard.writeText(k.inviteCode); notify(tr('Code copied.')); } catch { notify(tr('Copy is not available here.')); } }}><Copy className="w-3.5 h-3.5 text-[#4F46E5]" /></button></p>
           </div>

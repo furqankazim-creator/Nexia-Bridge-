@@ -6,7 +6,8 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createApp } from '../app.js';
 import bcrypt from 'bcryptjs';
-import { Child, User } from '../models.js';
+import { Child, User, RecordDoc } from '../models.js';
+import { splitRemedialThread } from '../migrations.js';
 
 let mongod, server, base;
 const STAFF = 'STAFF-TEST-CODE';
@@ -413,7 +414,7 @@ test('admin creates centres by type; names and types are validated', async () =>
   assert.equal(cA.type, 'speech_therapy');
   const saved = (await call('GET', '/api/admin/centers', null, A)).body.centers;
   assert.equal(saved.length, 2);
-  assert.deepEqual(saved.find((centre) => centre.id === cA.id), { id: cA.id, name: cA.name, type: cA.type, archived: false, ...centreDetails });
+  assert.deepEqual(saved.find((centre) => centre.id === cA.id), { id: cA.id, name: cA.name, type: cA.type, archived: false, ...centreDetails, hours: null, vatPercent: null, timeZone: null });
   const changed = await patch(A, '/api/admin/centers/' + cA.id, { address: '18 Centre Street', contactPhone: '' });
   assert.equal(changed.status, 200);
   assert.equal(changed.body.center.address, '18 Centre Street');
@@ -465,6 +466,11 @@ test('admin creates accounts with a role, centre and linked children', async () 
   assert.equal(login.body.user.registrationNumber, undefined);
   const assigned = await call('GET', '/api/me', null, login.body.token);
   assert.equal(assigned.body.children[0].dateOfBirth, undefined);
+  assert.equal(assigned.body.children[0].nationalId, undefined);
+  assert.equal(assigned.body.children[0].diagnosis, 'Autism Spectrum Disorder');
+  assert.equal(assigned.body.children[0].medicalAlerts, 'Peanut allergy');
+  assert.equal(assigned.body.children[0].school, 'Al-Rowad School');
+  assert.equal(typeof assigned.body.children[0].age, 'number');
   // a parent needs a child; staff cannot be linked to a child of another centre
   assert.equal((await post(A, '/api/admin/users', { name: 'Par', email: 'par@x.com', password: 'password123', role: 'parent' })).status, 400);
   assert.equal((await post(A, '/api/admin/users', { name: 'Slp Two', email: 'slp2@x.com', password: 'password123', role: 'speech', centerId: cB.id, childIds: [kid] })).status, 400, 'cross-centre link refused');
@@ -576,6 +582,173 @@ test('billing: invoices move draft → issued → paid, totals add up, paid is f
   assert.equal((await call('GET', '/api/admin/invoices', null, parent.body.token)).status, 403);
   assert.deepEqual((await call('GET', '/api/admin/invoices', null, scoped)).body.invoices.map((i) => i.number), [i1.number]);
   assert.equal((await patch(scoped, '/api/admin/invoices/' + i2.id, { status: 'issued' })).status, 404);
+});
+
+test('families see only issued or paid invoices for children linked to their account', async () => {
+  const A = admin.body.token;
+  await Child.create({ _id: 'invoice-unlinked-child', name: 'Invoice Unlinked Child', inviteCode: 'INV99999' });
+  const draft = (await post(A, '/api/admin/invoices', { description: 'Family draft', amount: 20, childId: 'child-a' })).body.invoice;
+  const visible = (await post(A, '/api/admin/invoices', { description: 'Family fee', amount: 80, childId: 'child-a' })).body.invoice;
+  const unrelated = (await post(A, '/api/admin/invoices', { description: 'Other family', amount: 90, childId: 'invoice-unlinked-child' })).body.invoice;
+  await patch(A, `/api/admin/invoices/${visible.id}`, { status: 'issued' });
+  await patch(A, `/api/admin/invoices/${unrelated.id}`, { status: 'issued' });
+  const response = await call('GET', '/api/me/invoices', null, parent.body.token);
+  assert.equal(response.status, 200);
+  assert.ok(response.body.invoices.some((i) => i.id === visible.id));
+  assert.ok(response.body.invoices.every((i) => ['issued', 'paid'].includes(i.status)));
+  assert.equal((await call('GET', '/api/me/invoices', null, therapist.body.token)).status, 403);
+  assert.ok(!response.body.invoices.some((i) => [draft.id, unrelated.id].includes(i.id)));
+  await Child.deleteOne({ _id: 'invoice-unlinked-child' });
+});
+
+test('care team can schedule and cancel appointments; parents can only read linked children', async () => {
+  const T = therapist.body.token, P = parent.body.token, OP = otherParent.body.token;
+  const start = new Date(Date.now() + 2 * 86_400_000);
+  const end = new Date(start.getTime() + 45 * 60_000);
+  const payload = { childId: 'child-a', title: 'Speech session', startsAt: start.toISOString(), endsAt: end.toISOString(), location: 'Room 2' };
+  assert.equal((await call('POST', '/api/appointments', payload, P)).status, 403, 'parents cannot create appointments');
+  assert.equal((await call('POST', '/api/appointments', { ...payload, endsAt: start.toISOString() }, T)).status, 400, 'end must follow start');
+  const created = await call('POST', '/api/appointments', payload, T);
+  assert.equal(created.status, 201);
+  const parentList = await call('GET', '/api/appointments?childId=child-a', null, P);
+  assert.equal(parentList.status, 200);
+  assert.ok(parentList.body.appointments.some((a) => a.id === created.body.appointment.id));
+  assert.equal((await call('GET', '/api/appointments?childId=child-a', null, OP)).status, 403);
+  assert.equal((await call('PATCH', `/api/appointments/${created.body.appointment.id}/cancel`, {}, P)).status, 403);
+  assert.equal((await call('PATCH', `/api/appointments/${created.body.appointment.id}/cancel`, {}, T)).body.appointment.status, 'cancelled');
+});
+
+test('general settings: currency, session length, payment terms and clinic contact', async () => {
+  const A = admin.body.token, T = therapist.body.token;
+  const g = (await call('GET', '/api/admin/settings', null, A)).body.settings.general;
+  assert.deepEqual(g, { currency: 'SAR', appointmentMinutes: 45, invoiceDueDays: 14, phone: '', email: '', address: '', timeZone: 'Asia/Riyadh', defaultLanguage: 'en', reminderHours: 24, vatPercent: 0, taxNumber: '', invoicePrefix: 'INV-', logo: '', logoAt: 0 }, 'defaults');
+  assert.equal((await patch(A, '/api/admin/settings', { general: { currency: 'XYZ' } })).status, 400, 'unknown currency');
+  assert.equal((await patch(A, '/api/admin/settings', { general: { appointmentMinutes: 5 } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { email: 'not-an-email' } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { phone: 'call me' } })).status, 400);
+  assert.equal((await patch(scoped, '/api/admin/settings', { general: { currency: 'PKR' } })).status, 403, 'only an organisation-wide admin');
+  const r = await patch(A, '/api/admin/settings', { general: { currency: 'PKR', appointmentMinutes: 60, phone: '+92 300 1234567', email: 'front@clinic.pk' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.settings.general.invoiceDueDays, 14, 'other fields are kept');
+  // new invoices use the new currency; families and staff see the contact and session length
+  const inv = await post(A, '/api/admin/invoices', { description: 'Rupee fee', amount: 5000, childId: 'child-a' });
+  assert.equal(inv.body.invoice.currency, 'PKR');
+  assert.equal(inv.body.invoice.dueDate, new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10), 'due after the payment terms');
+  assert.equal((await post(A, '/api/admin/invoices', { description: 'Open fee', amount: 10, childId: 'child-a', dueDate: null })).body.invoice.dueDate, null, 'a cleared due date stays empty');
+  const org = (await call('GET', '/api/me', null, parent.body.token)).body.org;
+  assert.equal(org.currency, 'PKR'); assert.equal(org.contactPhone, '+92 300 1234567'); assert.equal(org.contactEmail, 'front@clinic.pk'); assert.equal(org.appointmentMinutes, 60);
+  // an appointment without an end time lasts the usual length
+  const start = new Date(Date.now() + 21 * 86_400_000); start.setUTCHours(3, 7, 0, 0);
+  const a = await call('POST', '/api/appointments', { childId: 'child-a', title: 'Hour session', startsAt: start.toISOString() }, T);
+  assert.equal(a.status, 201);
+  assert.equal(new Date(a.body.appointment.endsAt).getTime() - start.getTime(), 60 * 60_000);
+  await call('PATCH', `/api/appointments/${a.body.appointment.id}/cancel`, {}, T);
+  await patch(A, '/api/admin/settings', { general: { currency: 'SAR', appointmentMinutes: 45, phone: '', email: '' } });
+});
+
+test('clinic settings: VAT, invoice prefix, opening hours, time zone, logo, address, language and sign-in security', async () => {
+  const A = admin.body.token, T = therapist.body.token;
+  // VAT and invoice numbers
+  assert.equal((await patch(A, '/api/admin/settings', { general: { vatPercent: 31 } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { invoicePrefix: 'bad prefix' } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { vatPercent: 15, taxNumber: '300000000000003', invoicePrefix: 'AMC-' } })).status, 200);
+  const inv = (await post(A, '/api/admin/invoices', { description: 'Taxed fee', amount: 200, childId: 'child-a' })).body.invoice;
+  assert.match(inv.number, /^AMC-\d{4}$/);
+  assert.deepEqual([inv.amount, inv.vatPercent, inv.vatAmount, inv.total], [200, 15, 30, 230]);
+  await patch(A, '/api/admin/settings', { general: { vatPercent: 5 } });
+  assert.equal((await patch(A, `/api/admin/invoices/${inv.id}`, { amount: 100 })).body.invoice.total, 115, 'an invoice keeps the VAT it was made with');
+  await patch(A, `/api/admin/invoices/${inv.id}`, { status: 'issued' });
+  const fam = (await call('GET', '/api/me/invoices', null, parent.body.token)).body.invoices.find((i) => i.id === inv.id);
+  assert.equal(fam.total, 115, 'families see the total with VAT');
+  const totals = (await call('GET', '/api/admin/invoices', null, A)).body.totals;
+  assert.ok(totals.outstanding >= 115);
+  await patch(A, '/api/admin/settings', { general: { vatPercent: 0, taxNumber: '', invoicePrefix: 'INV-' } });
+
+  // opening hours, in the clinic's time zone (Riyadh is UTC+3, Friday is closed)
+  assert.equal((await patch(A, '/api/admin/settings', { hours: { on: true, start: '18:00', end: '08:00' } })).status, 400, 'closing must follow opening');
+  assert.equal((await patch(A, '/api/admin/settings', { general: { timeZone: 'Mars/Base' } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { hours: { on: true, days: [0, 1, 2, 3, 4], start: '08:00', end: '18:00' }, general: { timeZone: 'Asia/Riyadh' } })).status, 200);
+  const day = (dow, hh) => { const d = new Date(Date.now() + 30 * 86_400_000); d.setUTCDate(d.getUTCDate() + ((dow - d.getUTCDay() + 7) % 7)); d.setUTCHours(hh, 0, 0, 0); return d.toISOString(); };
+  const book = (startsAt) => call('POST', '/api/appointments', { childId: 'child-a', title: 'Hours check', startsAt }, T);
+  const friday = await book(day(5, 7));
+  assert.equal(friday.status, 400); assert.match(friday.body.error, /closed/);
+  assert.equal((await book(day(0, 4))).status, 400, '07:00 in Riyadh is before opening');
+  const ok = await book(day(0, 7)); // 10:00 Riyadh, Sunday
+  assert.equal(ok.status, 201);
+  assert.equal((await call('PATCH', `/api/appointments/${ok.body.appointment.id}`, { startsAt: day(0, 15) }, T)).status, 400, 'moving it past closing is refused');
+  await call('PATCH', `/api/appointments/${ok.body.appointment.id}/cancel`, {}, T);
+  const org = (await call('GET', '/api/me', null, parent.body.token)).body.org;
+  assert.deepEqual(org.hours, { days: [0, 1, 2, 3, 4], start: '08:00', end: '18:00' });
+  assert.equal(org.timeZone, 'Asia/Riyadh');
+  await patch(A, '/api/admin/settings', { hours: { on: false } });
+  assert.equal((await call('GET', '/api/me', null, parent.body.token)).body.org.hours, null);
+
+  // logo, address and default language reach every signed-in person; the logo itself is a public image
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  assert.equal((await patch(A, '/api/admin/settings', { general: { logo: 'data:text/html;base64,PGI+' } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { logo: png, address: 'King Fahd Rd, Riyadh', defaultLanguage: 'ar' } })).status, 200);
+  const o2 = (await call('GET', '/api/me', null, T)).body.org;
+  assert.match(o2.logo, /^\/api\/org\/logo\?v=\d+$/);
+  assert.equal(o2.contactAddress, 'King Fahd Rd, Riyadh'); assert.equal(o2.defaultLanguage, 'ar');
+  const img = await fetch(base + o2.logo);
+  assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/png');
+  await patch(A, '/api/admin/settings', { general: { logo: '', address: '', defaultLanguage: 'en' } });
+  assert.equal((await fetch(base + '/api/org/logo')).status, 404);
+  assert.equal((await call('GET', '/api/me', null, T)).body.org.logo, '');
+
+  // sign-in codes need email; this test server has none
+  const st = (await call('GET', '/api/admin/settings', null, A)).body;
+  assert.equal(st.emailReady, false);
+  assert.equal((await patch(A, '/api/admin/settings', { security: { twoStep: 'staff' } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { security: { twoStep: 'off', emailVerification: false } })).status, 200);
+  await patch(A, '/api/admin/settings', { security: { twoStep: null, emailVerification: null } });
+  assert.equal((await patch(A, '/api/admin/settings', { general: { reminderHours: 0 } })).status, 400);
+  assert.equal((await patch(A, '/api/admin/settings', { general: { reminderHours: 2 } })).body.settings.general.reminderHours, 2);
+  await patch(A, '/api/admin/settings', { general: { reminderHours: 24 } });
+});
+
+test('each centre can have its own opening hours, VAT and time zone; a Centre Admin edits only their own centre’s details', async () => {
+  const A = admin.body.token;
+  const mine = (await call('GET', '/api/admin/centers', null, scoped)).body.centers;
+  assert.equal(mine.length, 1, 'a Centre Admin sees only their centre');
+  const own = mine[0].id, other = [cA.id, cB.id].find((id) => id !== own);
+  // the Centre Admin keeps their centre's contact details and hours up to date
+  const ok = await patch(scoped, `/api/admin/centers/${own}`, { address: '5 Corniche Rd', contactPhone: '+966 12 000 1111', hours: { on: true, days: [6], start: '09:00', end: '13:00' } });
+  assert.equal(ok.status, 200); assert.equal(ok.body.center.address, '5 Corniche Rd');
+  assert.equal((await patch(scoped, `/api/admin/centers/${own}`, { name: 'Renamed' })).status, 403);
+  assert.equal((await patch(scoped, `/api/admin/centers/${own}`, { vatPercent: 0 })).status, 403, 'VAT stays with the Super Admin');
+  assert.equal((await patch(scoped, `/api/admin/centers/${own}`, { archived: true })).status, 403);
+  assert.equal((await patch(scoped, `/api/admin/centers/${other}`, { address: 'x' })).status, 404, 'not another centre');
+  assert.equal((await patch(scoped, `/api/admin/centers/${own}`, { hours: { on: true, days: [], start: '09:00', end: '13:00' } })).status, 400);
+  assert.equal((await patch(A, `/api/admin/centers/${own}`, { vatPercent: 31 })).status, 400);
+  assert.equal((await patch(A, `/api/admin/centers/${own}`, { timeZone: 'Nowhere/City' })).status, 400);
+  assert.equal((await patch(A, `/api/admin/centers/${own}`, { vatPercent: 5, timeZone: 'Asia/Dubai' })).status, 200);
+
+  // the centre's VAT is used for its invoices; the organisation's elsewhere
+  await patch(A, '/api/admin/settings', { general: { vatPercent: 15 }, hours: { on: true, days: [0, 1, 2, 3, 4], start: '08:00', end: '18:00' } });
+  const kid = (await post(A, '/api/admin/children', { name: 'Centre Kid', centerId: own })).body.child;
+  const there = (await post(A, '/api/admin/invoices', { description: 'Centre fee', amount: 100, childId: kid.id })).body.invoice;
+  assert.equal(there.vatPercent, 5);
+  const orgInv = (await post(A, '/api/admin/invoices', { description: 'Org fee', amount: 100 })).body.invoice;
+  assert.equal(orgInv.vatPercent, 15);
+
+  // the centre's hours (Saturday 09:00–13:00 Dubai, UTC+4) decide its appointments
+  const sat = (hh) => { const d = new Date(Date.now() + 40 * 86_400_000); d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7)); d.setUTCHours(hh, 0, 0, 0); return d.toISOString(); };
+  const book = (startsAt) => call('POST', '/api/appointments', { childId: kid.id, title: 'Centre session', startsAt, providerId: null }, A);
+  const early = await book(sat(4)); // 08:00 Dubai
+  assert.equal(early.status, 400); assert.match(early.body.error, /Sat, 09:00–13:00/);
+  const fine = await book(sat(6)); // 10:00 Dubai, Saturday: closed for the organisation, open at this centre
+  assert.notEqual(fine.status, 400, fine.body.error);
+  if (fine.body.appointment) await call('PATCH', `/api/appointments/${fine.body.appointment.id}/cancel`, {}, A);
+
+  // families and staff of that child see the centre's contact and hours
+  const me = (await call('GET', '/api/me', null, A)).body.children.find((c) => c.id === kid.id);
+  assert.deepEqual([me.center.address, me.center.phone, me.center.timeZone, me.center.hours], ['5 Corniche Rd', '+966 12 000 1111', 'Asia/Dubai', { days: [6], start: '09:00', end: '13:00' }]);
+  // null hands a rule back to the organisation
+  assert.equal((await patch(A, `/api/admin/centers/${own}`, { hours: null, vatPercent: null, timeZone: null })).status, 200);
+  assert.equal((await call('GET', '/api/me', null, A)).body.children.find((c) => c.id === kid.id).center.timeZone, 'Asia/Riyadh');
+  await patch(A, '/api/admin/settings', { general: { vatPercent: 0 }, hours: { on: false } });
+  await patch(A, `/api/admin/children/${kid.id}`, { archived: true });
 });
 
 test('new staff registering with the shared code do not reach children placed in a centre', async () => {
@@ -845,11 +1018,13 @@ test('session plans are shared with the clinical team only, and notifications be
   assert.equal((await put(P, 'sessionPlans', 'child-a:behavior', 'child-a', plan)).status, 403);
 
   const mine = [{ id: 'n-1', title: 'Home task', description: 'x', timestamp: 'Just now', type: 'session', read: true, at: '2026-11-26T10:00:00.000Z', extra: 'dropped' }];
+  assert.equal((await call('PUT', '/api/me/notifications', { notifications: [...mine, ...mine] }, P)).status, 200, 'a doubled list is accepted');
+  assert.equal((await call('GET', '/api/me/notifications', null, P)).body.notifications.filter((x) => x.id === 'n-1').length, 1, 'and saved once per id');
   assert.equal((await call('PUT', '/api/me/notifications', { notifications: mine }, P)).status, 200);
-  const got = (await call('GET', '/api/me/notifications', null, P)).body.notifications;
-  assert.equal(got[0].read, true);
-  assert.equal(got[0].extra, undefined);
-  assert.deepEqual((await call('GET', '/api/me/notifications', null, T)).body.notifications, [], 'not visible to anyone else');
+  const got = (await call('GET', '/api/me/notifications', null, P)).body.notifications.find((n) => n.id === 'n-1');
+  assert.equal(got.read, true);
+  assert.equal(got.extra, undefined);
+  assert.ok(!(await call('GET', '/api/me/notifications', null, T)).body.notifications.some((n) => n.id === 'n-1'), 'not visible to anyone else');
   assert.equal((await call('PUT', '/api/me/notifications', { notifications: 'no' }, P)).status, 400);
   assert.equal((await call('GET', '/api/me/notifications')).status, 401);
 });
@@ -895,4 +1070,102 @@ test('broken requests get a client error, and a poller misses nothing while many
   await poll;
   (await sync(T, since)).records.forEach((x) => got.add(x.rid));
   assert.equal(ids.filter((id) => !got.has(id)).length, 0);
+});
+
+test('upgrade: old remedial-teacher messages leave the shared classroom chat', async () => {
+  await Child.create({ _id: 'child-rem-only', name: 'Remedial only', inviteCode: 'REMONLY1' });
+  await Child.create({ _id: 'child-rem-both', name: 'Both teachers', inviteCode: 'REMBOTH1' });
+  const hash = await bcrypt.hash('password123', 4);
+  await User.create({ email: 'rem-m@x.com', name: 'Rem', passwordHash: hash, role: 'remedial', childIds: ['child-rem-only', 'child-rem-both'] });
+  await User.create({ email: 'tea-m@x.com', name: 'Tea', passwordHash: hash, role: 'teacher', childIds: ['child-rem-both'] });
+  const msg = (rid, childId, senderRole) => ({ col: 'messages', rid, childId, seq: 1, data: { id: rid, childId, contactId: 'contact-teacher', senderRole, contentEn: 'hi' } });
+  await RecordDoc.insertMany([
+    msg('m-only-rem', 'child-rem-only', 'remedial'),
+    msg('m-only-par', 'child-rem-only', 'parent'),
+    msg('m-both-rem', 'child-rem-both', 'remedial'),
+    msg('m-both-tea', 'child-rem-both', 'teacher'),
+    msg('m-both-par', 'child-rem-both', 'parent'),
+  ]);
+  assert.equal(await splitRemedialThread(), 3);
+  const thread = async (rid) => (await RecordDoc.findOne({ rid }).lean());
+  for (const rid of ['m-only-rem', 'm-only-par', 'm-both-rem']) {
+    const d = await thread(rid);
+    assert.equal(d.data.contactId, 'contact-remedial', rid);
+    assert.ok(d.seq > 1, `${rid} gets a new change number so devices see the move`);
+  }
+  // With a classroom teacher on the team, it is unclear whom the family wrote to: those stay put.
+  assert.equal((await thread('m-both-tea')).data.contactId, 'contact-teacher');
+  assert.equal((await thread('m-both-par')).data.contactId, 'contact-teacher');
+  assert.equal(await splitRemedialThread(), 0, 'running again moves nothing');
+});
+
+test('chat: photos and documents are uploaded, sent, opened only by who can see the message; replies quote; delete for everyone', async () => {
+  const pt = parent.body.token, tt = therapist.body.token, ot = otherParent.body.token;
+  const put = (id, q, bytes, mime, token) => fetch(`${base}/api/chat-files/${id}?${new URLSearchParams(q)}`, { method: 'PUT', headers: { 'content-type': mime, authorization: `Bearer ${token}` }, body: bytes });
+  const get = (id, token) => fetch(`${base}/api/chat-files/${id}`, { headers: { authorization: `Bearer ${token}` } });
+  const pdf = Buffer.from('%PDF-1.4\n% test file for the chat\n');
+  const q = { childId: 'child-a', contactId: 'contact-bcba', name: 'Report.pdf' };
+
+  // Only real files of the allowed kinds, for a child of yours, in a real chat.
+  assert.equal((await put('cf-fake01', q, Buffer.from('not a pdf at all, just text'), 'application/pdf', pt)).status, 415);
+  assert.equal((await put('cf-exe001', q, Buffer.from('MZ............................'), 'application/x-msdownload', pt)).status, 415);
+  assert.equal((await put('cf-other1', { ...q, childId: 'child-b' }, pdf, 'application/pdf', ot)).status, 200); // that family's own child
+  assert.equal((await put('cf-other2', q, pdf, 'application/pdf', ot)).status, 403); // not their child
+  assert.equal((await put('cf-badchat', { ...q, contactId: 'contact-nope' }, pdf, 'application/pdf', pt)).status, 400);
+  const up = await put('cf-pdf001', q, pdf, 'application/pdf', pt);
+  assert.equal(up.status, 200);
+  const docx = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(40)]);
+  assert.equal((await put('cf-doc001', { ...q, name: 'Plan.docx' }, docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pt)).status, 200);
+
+  // Before it is sent, only the uploader can open it.
+  assert.equal((await get('cf-pdf001', pt)).status, 200);
+  assert.equal((await get('cf-pdf001', tt)).status, 404);
+
+  // A message may point only at a file this person uploaded to this chat. Name, type and size come from the file.
+  const send = (rid, data, token) => call('PUT', `/api/records/messages/${rid}`, { childId: 'child-a', data: { contactId: 'contact-bcba', contentEn: '', ...data } }, token);
+  assert.equal((await send('msg-f-bad', { attachment: { kind: 'file', fileId: 'cf-nothere' } }, pt)).status, 400);
+  assert.equal((await send('msg-f-steal', { attachment: { kind: 'file', fileId: 'cf-pdf001' } }, tt)).status, 400);
+  assert.equal((await send('msg-f-img', { attachment: { kind: 'image', fileId: 'cf-pdf001' } }, pt)).status, 400); // a PDF is not a photo
+  assert.equal((await send('msg-f-1', { contentEn: 'The school report', attachment: { kind: 'file', fileId: 'cf-pdf001', name: 'evil.exe', size: 1 } }, pt)).status, 200);
+  const synced = await call('GET', '/api/sync?since=0', null, tt);
+  const m = synced.body.records.find((r) => r.rid === 'msg-f-1');
+  assert.deepEqual(m.data.attachment, { kind: 'file', fileId: 'cf-pdf001', name: 'Report.pdf', mime: 'application/pdf', size: pdf.length });
+
+  // Now the care team can open it, safely; another family cannot.
+  const opened = await get('cf-pdf001', tt);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.headers.get('content-type'), 'application/pdf');
+  assert.match(opened.headers.get('content-security-policy'), /sandbox/);
+  assert.equal(Buffer.from(await opened.arrayBuffer()).toString('latin1').slice(0, 4), '%PDF');
+  assert.equal((await get('cf-pdf001', ot)).status, 404);
+
+  // A team-only note's file is never shown to the parent.
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(40)]);
+  assert.equal((await put('cf-img001', { ...q, contactId: 'contact-slp', name: 'chart.png' }, png, 'image/png', tt)).status, 200);
+  assert.equal((await send('msg-f-staff', { contactId: 'contact-slp', contentEn: 'For the team', audience: 'staff', attachment: { kind: 'image', fileId: 'cf-img001' } }, tt)).status, 200);
+  assert.equal((await get('cf-img001', tt)).status, 200);
+  assert.equal((await get('cf-img001', pt)).status, 404);
+
+  // A reply carries a quote copied from the real message, not what the sender claims.
+  assert.equal((await send('msg-r-1', { contentEn: 'Thanks, I will read it', replyTo: { id: 'msg-f-1', senderName: 'Fake', text: 'fake' } }, tt)).status, 200);
+  assert.equal((await send('msg-r-2', { contentEn: 'Quote from a hidden note', replyTo: { id: 'msg-f-staff' } }, pt)).status, 200);
+  const after1 = (await call('GET', '/api/sync?since=0', null, tt)).body.records;
+  assert.deepEqual(after1.find((r) => r.rid === 'msg-r-1').data.replyTo, { id: 'msg-f-1', senderName: 'Sarah', text: 'The school report', kind: 'file', name: 'Report.pdf' });
+  assert.equal(after1.find((r) => r.rid === 'msg-r-2').data.replyTo, undefined); // another chat, and not the parent's to see
+
+  // Delete for everyone: only the sender. The words and the file go; the message stays as deleted.
+  assert.equal((await call('POST', '/api/messages/msg-f-1/unsend', {}, tt)).status, 403);
+  assert.equal((await call('POST', '/api/messages/msg-f-1/unsend', {}, ot)).status, 404);
+  assert.ok((await call('GET', '/api/me/notifications', null, tt)).body.notifications.some((n) => n.id === 'n-in-msg-f-1'));
+  const un = await call('POST', '/api/messages/msg-f-1/unsend', {}, pt);
+  assert.ok(!(await call('GET', '/api/me/notifications', null, tt)).body.notifications.some((n) => n.id === 'n-in-msg-f-1')); // its alert is gone too
+  assert.equal(un.status, 200);
+  const gone = (await call('GET', '/api/sync?since=0', null, tt)).body.records.find((r) => r.rid === 'msg-f-1');
+  assert.equal(gone.data.unsent, true);
+  assert.equal(gone.data.contentEn, '');
+  assert.equal(gone.data.attachment, undefined);
+  assert.equal((await get('cf-pdf001', pt)).status, 404);
+  // An old message can no longer be deleted for everyone.
+  await RecordDoc.updateOne({ col: 'messages', rid: 'msg-r-1' }, { $set: { 'data.createdAt': new Date(Date.now() - 2 * 86400000).toISOString() } });
+  assert.equal((await call('POST', '/api/messages/msg-r-1/unsend', {}, tt)).status, 409);
 });

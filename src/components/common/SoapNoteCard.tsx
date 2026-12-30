@@ -27,6 +27,8 @@ export interface SoapNoteCardProps {
   onAutoDraft: () => void;
   isAutoDrafting: boolean;
   onSaveNote: () => void;
+  /** Shown just above the save button (for example the note for the family). */
+  beforeSave?: React.ReactNode;
   sessionMetricsSummary?: {
     taskName?: string;
     trialsCount?: number;
@@ -50,6 +52,7 @@ export const SoapNoteCard: React.FC<SoapNoteCardProps> = ({
   onAutoDraft,
   isAutoDrafting,
   onSaveNote,
+  beforeSave,
 }) => {
   const isAr = language === 'ar';
 
@@ -181,28 +184,28 @@ export const SoapNoteCard: React.FC<SoapNoteCardProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#1F1B3A] border border-blue-100/90 dark:border-[#38325E] rounded-2xl p-5 shadow-xs space-y-5 animate-in fade-in">
+    <div className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-4 animate-in fade-in">
       {/* Top Header of Card */}
-      <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100 dark:border-gray-800/80">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400 block">
-            {isAr ? 'التوثيق الإكلينيكي والفوترة الطبية' : 'CLINICAL DOCUMENTATION & BILLING'}
+      <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#EFECE5] dark:border-[#2B2648]">
+        <div className="min-w-0">
+          <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-[#A5B4FC] block">
+            {isAr ? 'التوثيق الإكلينيكي الرسمي' : 'CLINICAL DOCUMENTATION'}
           </span>
-          <h2 className="font-heading text-xl font-bold text-slate-900 dark:text-white mt-0.5">
-            {isAr ? 'ملاحظات جلسة SOAP الرسمية' : 'Session SOAP Notes'}
+          <h2 className="font-heading text-[20px] sm:text-[22px] font-extrabold text-[#17152B] dark:text-white mt-0.5 tracking-tight">
+            {isAr ? 'ملاحظات جلسة SOAP' : 'Session SOAP Notes'}
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-[#6B6785] dark:text-[#9D99B8] mt-0.5 leading-relaxed">
             {isAr 
-              ? 'سجل رسمي موثق زمنياً مدعوم بالإملاء الصوتي الذكي مع الكشف التلقائي عن اللغة (الإنجليزية، العربية، الأردية)' 
-              : 'Timestamped official record with voice auto-writing & automatic language detection'}
+              ? 'سجل رسمي موثق زمنياً مدعوم بالإملاء الصوتي الذكي' 
+              : 'Timestamped clinical record with smart voice dictation'}
           </p>
         </div>
 
-        {/* Auto-Draft Button (Manual language pill removed as requested) */}
+        {/* Auto-Draft Button */}
         <button
           onClick={onAutoDraft}
           disabled={isAutoDrafting}
-          className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0B5F58] text-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-xs shrink-0"
+          className="px-3.5 py-2 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shadow-xs shrink-0"
           title={isAr ? 'توليد تلقائي للملاحظات من بيانات الجلسة' : 'Synthesize notes from session data'}
         >
           <Sparkles className="w-3.5 h-3.5" />
@@ -211,11 +214,11 @@ export const SoapNoteCard: React.FC<SoapNoteCardProps> = ({
       </div>
 
       {/* Dictation language: pick once, applies to every field's microphone */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-          {isAr ? 'لغة الإملاء' : 'Dictation language'}
+      <div className="flex items-center justify-between gap-2 flex-wrap rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] px-3 py-2">
+        <span className="text-[11px] font-bold text-[#5C5975] dark:text-[#B9B5D6]">
+          {isAr ? 'لغة الإملاء الصوتي' : 'Dictation language'}
         </span>
-        <div className="flex gap-1.5" role="radiogroup" aria-label={isAr ? 'لغة الإملاء' : 'Dictation language'}>
+        <div className="flex gap-1" role="radiogroup" aria-label={isAr ? 'لغة الإملاء' : 'Dictation language'}>
           {DICTATION_LANGS.map((l) => (
             <button
               key={l.code}
@@ -223,10 +226,10 @@ export const SoapNoteCard: React.FC<SoapNoteCardProps> = ({
               role="radio"
               aria-checked={dictLang === l.code}
               onClick={() => setDictLang(l.code)}
-              className={`px-3 py-1 rounded-full text-xs font-bold border transition active:scale-95 ${
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition active:scale-95 ${
                 dictLang === l.code
-                  ? 'bg-[#4338CA] border-[#4338CA] text-white'
-                  : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  ? 'bg-[#4F46E5] text-white shadow-xs'
+                  : 'bg-white dark:bg-[#1B1833] text-[#5C5975] dark:text-[#A9A5C7] border border-[#EAE5DC] dark:border-[#2E294D]'
               }`}
             >
               {l.label}
@@ -364,6 +367,8 @@ export const SoapNoteCard: React.FC<SoapNoteCardProps> = ({
           );
         })}
       </div>
+
+      {beforeSave}
 
       {/* Save Official Clinical SOAP Note Button */}
       <button

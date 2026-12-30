@@ -46,7 +46,14 @@ const fromQuery = () => {
 };
 fromQuery();
 
-export const getDefaultApiUrl = (): string => clean(import.meta.env?.VITE_API_URL || '');
+export const getDefaultApiUrl = (): string => {
+  const configured = clean(import.meta.env?.VITE_API_URL || '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && /^https:\/\//.test(window.location.origin)) {
+    return clean(window.location.origin);
+  }
+  return '';
+};
 export const getApiUrl = (): string => safe.get(URL_KEY) || getDefaultApiUrl();
 export const setApiUrl = (u: string) => {
   const url = clean(u);
@@ -106,6 +113,7 @@ export interface AuthUser {
   scope?: 'assigned' | 'center' | 'all';
   title?: string;
   phone?: string;
+  avatar?: string;
   centerName?: string | null;
 }
 
@@ -135,7 +143,7 @@ export type StaffScope = 'assigned' | 'center' | 'all';
 export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'void';
 
 export interface StaffProfile { specialty?: string; registrationNumber?: string; registrationAuthority?: string }
-export interface AdminUser extends StaffProfile { id: string; name: string; email: string; role: AuthUser['role']; childIds: string[]; disabled?: boolean; centerId: string | null; scope: StaffScope; title?: string; phone?: string; pending?: boolean; mustChangePassword?: boolean }
+export interface AdminUser extends StaffProfile { id: string; name: string; email: string; role: AuthUser['role']; childIds: string[]; disabled?: boolean; centerId: string | null; scope: StaffScope; title?: string; phone?: string; avatar?: string; pending?: boolean; mustChangePassword?: boolean }
 export type ChildGender = '' | 'male' | 'female' | 'other';
 export type ChildSupportLevel = '' | 'level_1' | 'level_2' | 'level_3';
 export interface ChildProfile {
@@ -164,11 +172,15 @@ export interface CenterDetails {
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  /** A centre's own rules; null = the organisation's (Settings). */
+  hours?: OrgHours | null;
+  vatPercent?: number | null;
+  timeZone?: string | null;
 }
 type CenterInput = CenterDetails & { name: string; type: CenterType };
 type CenterPatch = Partial<CenterInput> & { archived?: boolean };
 export interface AdminCenter extends CenterInput { id: string; archived: boolean }
-export interface AdminInvoice { id: string; number: string; centerId: string | null; childId: string | null; description: string; amount: number; currency: string; status: InvoiceStatus; dueDate: string | null; issuedAt: string | null; paidAt: string | null; createdAt: string }
+export interface AdminInvoice { id: string; number: string; centerId: string | null; childId: string | null; description: string; amount: number; vatPercent?: number; vatAmount?: number; total?: number; currency: string; status: InvoiceStatus; dueDate: string | null; issuedAt: string | null; paidAt: string | null; createdAt: string }
 export interface InvoiceTotals { draft: number; outstanding: number; paid: number }
 export interface AdminAuditEvent { id: string; at: string; userName: string | null; role: string | null; action: string; details?: Record<string, unknown> }
 
@@ -178,12 +190,29 @@ export interface OrgSettings {
   plan: OrgPlan;
   access: { staffSelfRegistration: boolean; familySignup: boolean };
   policy: { requireGoalApproval: boolean; parentMessaging: boolean; integrityMin: number; ioaMin: number; observationDays: number; stalledDays: number };
+  general: OrgGeneral;
+  hours: OrgHours;
+  security: OrgSecurity;
   staffCode: string | null;
 }
-export interface SettingsReply { settings: OrgSettings; seatsUsed: number; canEdit: boolean; staffSetupEmail?: boolean }
-export interface SettingsPatch { name?: string; plan?: Partial<OrgPlan>; access?: Partial<OrgSettings['access']>; policy?: Partial<OrgSettings['policy']> }
+/** Everyday clinic settings: the currency of new invoices, the usual session length, payment terms and how families reach the clinic. */
+export interface OrgGeneral {
+  currency: string; appointmentMinutes: number; invoiceDueDays: number; phone: string; email: string;
+  address: string; timeZone: string; defaultLanguage: 'en' | 'ar'; reminderHours: number;
+  vatPercent: number; taxNumber: string; invoicePrefix: string; logo: string; logoAt: number;
+}
+/** When on, appointments outside these days (0 = Sunday) and times are refused. */
+export interface OrgHours { on: boolean; days: number[]; start: string; end: string }
+/** null = what the server was started with. */
+export interface OrgSecurity { emailVerification: boolean | null; twoStep: 'off' | 'staff' | 'all' | null }
+export const CURRENCIES = ['SAR', 'AED', 'QAR', 'KWD', 'BHD', 'OMR', 'EGP', 'JOD', 'PKR', 'INR', 'USD', 'EUR', 'GBP'] as const;
+export const DEFAULT_GENERAL: OrgGeneral = { currency: 'SAR', appointmentMinutes: 45, invoiceDueDays: 14, phone: '', email: '', address: '', timeZone: 'Asia/Riyadh', defaultLanguage: 'en', reminderHours: 24, vatPercent: 0, taxNumber: '', invoicePrefix: 'INV-', logo: '', logoAt: 0 };
+export const DEFAULT_HOURS: OrgHours = { on: false, days: [0, 1, 2, 3, 4], start: '08:00', end: '18:00' };
+export const DEFAULT_SECURITY: OrgSecurity = { emailVerification: null, twoStep: null };
+export interface SettingsReply { settings: OrgSettings; seatsUsed: number; canEdit: boolean; staffSetupEmail?: boolean; emailReady?: boolean; securityDefaults?: { emailVerification: boolean; twoStep: 'off' | 'staff' | 'all' } }
+export interface SettingsPatch { name?: string; plan?: Partial<OrgPlan>; access?: Partial<OrgSettings['access']>; policy?: Partial<OrgSettings['policy']>; general?: Partial<OrgGeneral>; hours?: Partial<OrgHours>; security?: Partial<OrgSecurity> }
 /** What every signed-in person may know about the organisation. */
-export interface PublicOrg { name: string; requireGoalApproval: boolean; parentMessaging: boolean; integrityMin?: number; ioaMin?: number; observationDays?: number; stalledDays?: number }
+export interface PublicOrg { name: string; requireGoalApproval: boolean; parentMessaging: boolean; integrityMin?: number; ioaMin?: number; observationDays?: number; stalledDays?: number; currency?: string; appointmentMinutes?: number; contactPhone?: string; contactEmail?: string; contactAddress?: string; timeZone?: string; defaultLanguage?: 'en' | 'ar'; logo?: string; hours?: { days: number[]; start: string; end: string } | null }
 
 export interface AdminApi {
   settings(): Promise<SettingsReply>;
@@ -234,3 +263,6 @@ export const adminApi: AdminApi = {
   audit: (limit = 100) => admin<{ events: AdminAuditEvent[] }>(`/audit?limit=${limit}`).then((r) => r.events),
   access: () => admin<{ matrix: unknown }>('/access').then((r) => r.matrix),
 };
+
+/** Where to load the clinic logo from: a data URL as it is (demo, or right after saving), or the server's /api/org/logo address. */
+export const orgLogoSrc = (logo?: string | null): string => (!logo ? '' : logo.startsWith('data:') ? logo : `${getApiUrl()}${logo}`);

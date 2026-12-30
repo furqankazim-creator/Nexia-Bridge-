@@ -1,5 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { phonePushToken } from '../utils/phoneBridge';
 import { api, ApiError, AuthUser, ChildProfile, PublicOrg, getApiUrl, getToken, serverConfigured, setApiUrl, setToken } from '../api/client';
+/** The child's centre as /api/me gives it: contact details, and the opening hours and time zone that apply there. */
+export interface ChildCentre { id: string; name: string; city: string; address: string; phone: string; email: string; timeZone: string; hours: { days: number[]; start: string; end: string } | null }
 
 type Gate = 'checking' | 'login' | 'demo' | 'server';
 
@@ -20,9 +23,10 @@ interface AuthContextType {
   apiUrl: string;
   /** Staff only: invite codes to give each family. */
   org: PublicOrg | null;
-  children_: (ChildProfile & { id: string; name: string; inviteCode?: string; team?: { id: string; name: string; role: AuthUser['role']; title: string }[] })[];
+  children_: (ChildProfile & { id: string; name: string; age?: number; inviteCode?: string; team?: { id: string; name: string; role: AuthUser['role']; title: string }[]; center?: ChildCentre | null })[];
   staff_: SupervisedStaffMember[];
   refreshMe: () => Promise<void>;
+  joinChildByCode: (code: string) => Promise<void>;
   /** `expect` is the set of roles the person chose on the welcome page; a different account is turned away. */
   login: (email: string, password: string, apiUrl: string, expect?: AuthUser['role'][], adminKind?: AdminKind) => Promise<AuthNext>;
   register: (v: { name: string; email: string; password: string; role: AuthUser['role']; code: string }, apiUrl: string) => Promise<AuthNext>;
@@ -126,6 +130,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     children_: kids,
     staff_: staff,
     refreshMe,
+    joinChildByCode: async (code: string) => {
+      if (!token) throw new Error('Sign in required.');
+      await api('/api/me/children', { method: 'POST', token, body: { code: code.trim().toUpperCase() } });
+      await loadMe(token);
+    },
     login: async (email, password, url, expect, adminKind) => {
       setApiUrl(url);
       const r = await api<AuthResponse>('/api/auth/login', { method: 'POST', body: { email, password } });
@@ -150,6 +159,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTok(r.token);
     },
     logout: () => {
+      // This phone stops getting the account's alerts.
+      const pushToken = phonePushToken();
+      if (pushToken && token) api('/api/me/push-token', { method: 'DELETE', token, body: { token: pushToken } }).catch(() => {});
       setReturnToAdminSignIn(user?.role === 'admin' ? (user.centerId ? 'centre' : 'super') : null);
       setToken(null);
       setUser(null);

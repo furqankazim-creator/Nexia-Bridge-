@@ -3,7 +3,7 @@ import { Check, Send, X } from 'lucide-react';
 import type { TherapyRole } from '../../types';
 import { useApp } from '../../context/AppContext';
 
-const OWN_THREAD: Record<TherapyRole | 'teacher', string> = { behavior: 'contact-bcba', speech: 'contact-slp', ot: 'contact-ot', remedial: 'contact-teacher', teacher: 'contact-teacher' };
+const OWN_THREAD: Record<TherapyRole | 'teacher', string> = { behavior: 'contact-bcba', speech: 'contact-slp', ot: 'contact-ot', remedial: 'contact-remedial', teacher: 'contact-teacher' };
 
 interface Props {
   role: TherapyRole | 'teacher';

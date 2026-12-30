@@ -27,7 +27,8 @@ import { tr } from './i18n/tr';
 
 const MainContent: React.FC = () => {
   const { role, childScheduleMode, notification, childrenList } = useApp();
-  const needsChild = ['behavior', 'speech', 'ot', 'remedial', 'teacher'].includes(role ?? '') && childrenList.length === 0;
+  const isTherapistOrTeacher = ['behavior', 'speech', 'ot', 'remedial', 'teacher'].includes(role ?? '');
+  const needsChild = isTherapistOrTeacher && childrenList.length === 0;
   const [showAuditModal, setShowAuditModal] = useState(false);
 
   return (
@@ -35,7 +36,7 @@ const MainContent: React.FC = () => {
       <div className="app-frame text-[#1F1B3A] dark:text-white font-sans">
         {/* Toast Notification */}
         {notification && (
-          <div className="absolute top-[calc(env(safe-area-inset-top)+1rem)] left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-top-3 w-[90%] max-w-md pointer-events-none">
+          <div className="fixed top-[calc(env(safe-area-inset-top)+1rem)] left-1/2 -translate-x-1/2 z-[110] animate-in fade-in slide-in-from-top-3 w-[90%] max-w-md pointer-events-none">
             <div className="bg-[#1F1B3A] dark:bg-white text-white dark:text-[#1F1B3A] px-4 py-2.5 rounded-2xl shadow-float text-xs font-semibold flex items-center gap-2 border border-white/10 dark:border-gray-800">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="truncate">{notification}</span>

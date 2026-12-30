@@ -8,12 +8,12 @@ import { abcText, bipText as buildBipText, functionText, reinforcersText, tasksT
 
 type Section = 'abc' | 'function' | 'bip' | 'reinforcers';
 
-const CARD = 'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3';
+const CARD = 'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3';
 const INPUT =
-  'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]';
-const BTN = 'py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0B5F58] text-white text-sm font-bold active:scale-95 transition disabled:opacity-50';
+  'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] outline-none focus:border-[#4F46E5] focus:bg-white dark:focus:bg-[#231F3D] transition';
+const BTN = 'py-2.5 px-4 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-95 transition disabled:opacity-50';
 const BTN_GHOST =
-  'py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 dark:border-teal-700 text-sm font-semibold bg-white dark:bg-transparent hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition disabled:opacity-50';
+  'py-2.5 px-4 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold bg-white dark:bg-[#1B1833] hover:border-[#4F46E5]/50 active:scale-95 transition disabled:opacity-50';
 
 const FN_LABEL: Record<BehaviorFunction, { en: string; ar: string; color: string }> = {
   attention: { en: 'Attention', ar: 'الانتباه', color: 'bg-indigo-500' },
@@ -173,7 +173,7 @@ export const BipPortal: React.FC = () => {
         </p>
       </div>
 
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="tablist">
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -183,8 +183,8 @@ export const BipPortal: React.FC = () => {
             onClick={() => setSection(s.id)}
             className={`px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition border ${
               section === s.id
-                ? 'bg-[#0F766E] border-[#0F766E] text-white font-semibold'
-                : 'bg-white dark:bg-[#1F1B3A] border-[#DCE3E1] dark:border-[#38325E] text-[#5C706C] dark:text-gray-300'
+                ? 'bg-[#4F46E5] border-[#4F46E5] text-white font-bold shadow-xs'
+                : 'bg-white dark:bg-[#1B1833] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#A9A5C7]'
             }`}
           >
             {t(s.en, s.ar)}

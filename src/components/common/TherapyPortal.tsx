@@ -3,6 +3,7 @@ import { ApprovedTemplates } from './ApprovedTemplates';
 import { ChevronDown, Copy, Send, Timer, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SessionPlanner } from '../therapy/SessionPlanner';
+import { FamilyNoteField } from './FamilyNoteField';
 import { SoapNoteCard } from './SoapNoteCard';
 import { SoapArchive } from './SoapArchive';
 import { TargetsPanel } from './TargetsPanel';
@@ -196,6 +197,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
   const [soapO, setSoapO] = useState('');
   const [soapA, setSoapA] = useState('');
   const [soapP, setSoapP] = useState('');
+  const [familyNote, setFamilyNote] = useState('');
   const [drafting, setDrafting] = useState(false);
   const [noteChild, setNoteChild] = useState(activeChild.id);
   if (noteChild !== activeChild.id) {
@@ -222,6 +224,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     data: ds.buildData(),
     summary,
     notes,
+    ...(familyNote.trim() ? { familyNote: familyNote.trim() } : {}),
   });
 
   const requireGoal = () => {
@@ -242,6 +245,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     const lines = summaryLines(summary);
     if (!hasRecordedData(summary)) { showNotification(t('Record something on the datasheet first.', 'سجّل شيئاً في ورقة البيانات أولاً.')); return; }
     saveSession(payload(lines.join(' · ')));
+    setFamilyNote('');
     setSessionStart(Date.now());
     onSessionSaved?.();
     const main = primaryPercent(summary);
@@ -253,6 +257,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     if (!requireGoal() || !requireApproved()) return;
     if (![soapS, soapO, soapA, soapP].some((x) => x.trim())) { showNotification(t('Write at least one part of the note first.', 'اكتب جزءاً واحداً على الأقل من الملاحظة أولاً.')); return; }
     saveSession(payload(`[SOAP NOTE]\nS: ${soapS}\nO: ${soapO}\nA: ${soapA}\nP: ${soapP}`));
+    setFamilyNote('');
     triggerConfetti();
     showNotification(t('Official SOAP note saved to the child record.', 'تم حفظ ملاحظة SOAP في سجل الطفل.'));
   };
@@ -299,12 +304,12 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
     ) : (
       <>
         {view === 'datasheet' && roleTargets.length > 0 && (
-          <section className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-4 shadow-card space-y-2.5 mb-3" data-testid="session-bar">
+          <section className="bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 shadow-card space-y-2.5 mb-3" data-testid="session-bar">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#1F1B3A] dark:text-white">{t('Session Active Targets (Fast Switch):', 'أهداف الجلسة النشطة (تبديل سريع):')}</span>
-              <span className="flex items-center gap-1 text-[11px] text-[#5C706C] tabular-nums shrink-0" data-testid="session-clock"><Timer className="w-3.5 h-3.5" /> {clock} {t('elapsed', 'منذ البدء')}</span>
+              <span className="text-xs font-bold text-[#17152B] dark:text-white">{t('Session Active Targets', 'أهداف الجلسة النشطة')}</span>
+              <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EEF2FF] dark:bg-[#272252] text-[11px] font-bold text-[#4F46E5] dark:text-[#A5B4FC] tabular-nums shrink-0" data-testid="session-clock"><Timer className="w-3 h-3" /> {clock}</span>
             </div>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label={t('Session goal', 'هدف الجلسة')}>
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label={t('Session goal', 'هدف الجلسة')}>
               {roleTargets.map((x) => {
                 const on = x.id === goal?.id;
                 const kind = goalToolKind(x);
@@ -315,7 +320,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
                 const suffix = on && kind === 'aac' ? `${ds.s.aacLog.length} ${t('req', 'طلب')}` : `${pctShown}%`;
                 return (
                   <button key={x.id} type="button" role="tab" aria-selected={on} onClick={() => setTargetId(x.id)}
-                    className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition active:scale-95 ${on ? 'bg-[#0F766E] border-[#0F766E] text-white' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E] text-[#1F1B3A] dark:text-gray-200'}`}>
+                    className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition active:scale-95 tabular-nums ${on ? 'bg-[#4F46E5] border-[#4F46E5] text-white shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#17152B] dark:text-gray-200'}`}>
                     {icon} {x.name.length > 26 ? `${x.name.slice(0, 25)}…` : x.name} ({suffix})
                   </button>
                 );
@@ -380,6 +385,7 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
                 <button type="button" onClick={() => { setNewDomain(undefined); setEditingTarget(null); }} className="py-3 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-[#1F1B3A] text-sm font-bold text-[#1F1B3A] dark:text-white">{t('Add target', 'إضافة هدف')}</button>
                 {role === 'speech' && <button type="button" onClick={() => { setNewDomain('AAC Core'); setEditingTarget(null); }} className="py-3 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-[#1F1B3A] text-sm font-bold text-[#1F1B3A] dark:text-white">{t('Add AAC goal', 'إضافة هدف AAC')}</button>}
               </div>
+              <FamilyNoteField value={familyNote} onChange={setFamilyNote} isAr={isAr} />
             </>
           }
         />
@@ -399,8 +405,9 @@ export const TherapyPortal: React.FC<Props> = ({ role, extraTabs = {}, extraRepo
         onAutoDraft={autoDraft}
         isAutoDrafting={drafting}
         onSaveNote={saveSoap}
+        beforeSave={<FamilyNoteField value={familyNote} onChange={setFamilyNote} isAr={isAr} />}
       />
-      <button type="button" onClick={() => setShowReport(true)} className="w-full py-3 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 text-sm font-semibold">
+      <button type="button" onClick={() => setShowReport(true)} className="w-full py-3 rounded-2xl border border-[#4F46E5] bg-white dark:bg-[#1B1833] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold shadow-xs active:scale-[0.99] transition">
         {t('Session report for parents', 'تقرير الجلسة للأهل')}
       </button>
       <ApprovedTemplates />

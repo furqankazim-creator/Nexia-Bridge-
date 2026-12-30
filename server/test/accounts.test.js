@@ -39,7 +39,7 @@ const call = async (method, url, body, token, server = 0) => {
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
 const register = (name, email, role, code) => call('POST', '/api/auth/register', { name, email, role, code, password: 'password123' });
-const login = (email, password = 'password123') => call('POST', '/api/auth/login', { email, password });
+const login = (email, password = 'password123', server = 0) => call('POST', '/api/auth/login', { email, password }, undefined, server);
 const enter = (challenge, code) => call('POST', '/api/auth/code', { challenge, code });
 
 let adminToken, staffId;
@@ -95,6 +95,21 @@ test('two-step: staff and administrators need the emailed code every time, paren
   assert.equal(p.body.step, 'verify');
   assert.equal((await enter(p.body.challenge, lastCode('p@x.com'))).status, 200);
   assert.ok((await login('p@x.com')).body.token, 'a parent signs in with the password');
+});
+
+test('Settings → Access can switch the two-step code off and back to the server default', async () => {
+  const { email } = await User.findOne({ role: 'admin' });
+  const patchSecurity = (security) => fetch(bases[0] + '/api/admin/settings', { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken}` }, body: JSON.stringify({ security }) });
+  const st = await call('GET', '/api/admin/settings', null, adminToken);
+  assert.equal(st.body.emailReady, true);
+  assert.deepEqual(st.body.securityDefaults, { emailVerification: true, twoStep: 'staff' });
+  assert.equal((await patchSecurity({ twoStep: 'off' })).status, 200);
+  const direct = await login(email, adminPassword);
+  assert.equal(direct.status, 200); assert.ok(direct.body.token, 'no code needed while switched off');
+  assert.equal((await login(email, adminPassword, 1)).status, 200, 'the other server reads the same setting');
+  assert.equal((await patchSecurity({ twoStep: null })).status, 200);
+  const again = await login(email, adminPassword);
+  assert.equal(again.status, 202); assert.equal(again.body.step, 'signin');
 });
 
 test('staff wait for approval, see no child, and are let in by an administrator', async () => {

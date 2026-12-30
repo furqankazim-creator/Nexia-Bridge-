@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, ExternalLink, FileText, Image as ImageIcon, Lock, Paperclip, Plus, Search, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { ChevronRight, Download, ExternalLink, FileText, Image as ImageIcon, Lock, Paperclip, Plus, Search, ShieldCheck, Trash2, Users, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { MedicalCategory, MedicalFileRef, MedicalRecord, MedicalSharing, ShareRole } from '../../types';
 import { FILE_ACCEPT, MAX_FILES_PER_RECORD, MEDICAL_CATEGORIES, SHARE_ROLE_LIST, categoryOf, sharingLabel } from '../../data/medicalCategories';
@@ -302,73 +302,137 @@ export const MedicalRecordsPanel: React.FC<{ mode: 'parent' | 'staff'; childId?:
     <div className={`space-y-4 animate-in fade-in ${embedded ? '' : 'pb-28'}`} data-testid="medical-records">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {!embedded && <h2 className="font-heading text-[28px] leading-tight font-bold text-[#0F2A27] dark:text-white">{t('Medical records', 'السجلات الطبية')}</h2>}
-          <p className="text-sm text-[#5C706C] dark:text-[#A5A0C2] mt-1">
+          {!embedded && (
+            <h2 className="font-heading text-[24px] sm:text-[26px] leading-tight font-extrabold text-[#17152B] dark:text-white tracking-tight">
+              {t('Medical Vault', 'السجلات الطبية')}
+            </h2>
+          )}
+          <p className="text-xs sm:text-sm text-[#6B6785] dark:text-[#9D99B8] mt-1 leading-relaxed">
             {parent
-              ? t(`Reports and history for ${activeChild.name}. Only you decide who else sees them.`, `تقارير وتاريخ ${activeChild.name}. أنت وحدك تقرر من يراها.`)
+              ? t(`Private health records for ${activeChild.name}. You control who sees each file.`, `السجلات الصحية الخاصة بـ ${activeChild.name}. أنت تتحكم في من يرى كل ملف.`)
               : t(`Reports the family chose to share about ${activeChild.name}. View only.`, `تقارير اختارت الأسرة مشاركتها عن ${activeChild.name}. للعرض فقط.`)}
           </p>
         </div>
-        {parent && <button type="button" onClick={() => setForm({ record: null })} className={`${BTN} shrink-0 inline-flex items-center gap-1.5`} data-testid="add-record"><Plus className="w-4 h-4" />{t('Add', 'إضافة')}</button>}
+        {parent && (
+          <button
+            type="button"
+            onClick={() => setForm({ record: null })}
+            className="px-3.5 py-2.5 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold shrink-0 inline-flex items-center gap-1.5 shadow-xs active:scale-95 transition"
+            data-testid="add-record"
+          >
+            <Plus className="w-4 h-4" />{t('Add record', 'إضافة سجل')}
+          </button>
+        )}
       </div>
 
       {parent && mine.length > 0 && (
-        <div className={`${CARD} flex items-center gap-3`}>
-          <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
-          <p className="text-xs text-[#5C706C] dark:text-[#A5A0C2]">
-            {t(`${mine.length} saved · ${sharedCount} shared with your care team · ${mine.length - sharedCount} private.`, `${mine.length} محفوظ · ${sharedCount} مشارَك مع الفريق · ${mine.length - sharedCount} خاص.`)}
-          </p>
+        <div className="rounded-[22px] bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] p-4 shadow-card space-y-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4.5 h-4.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-heading font-bold text-[13.5px] text-[#17152B] dark:text-white">{t('Parent-controlled privacy', 'خصوصية بتحكم ولي الأمر')}</p>
+              <p className="text-[11px] text-[#6B6785] dark:text-[#9D99B8]">{t('Administrators never see your medical records.', 'المسؤولون لا يرون السجلات الطبية أبداً.')}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[
+              { n: mine.length, l: t('Saved', 'محفوظة'), tone: 'text-[#4F46E5] dark:text-[#A5B4FC]' },
+              { n: sharedCount, l: t('Shared', 'مشارَكة'), tone: 'text-emerald-600 dark:text-emerald-300' },
+              { n: mine.length - sharedCount, l: t('Private', 'خاصة'), tone: 'text-[#5C5975] dark:text-[#B9B5D6]' },
+            ].map((s) => (
+              <div key={s.l} className="rounded-xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] py-2 px-2">
+                <span className={`font-heading font-extrabold text-lg tabular-nums block leading-tight ${s.tone}`}>{s.n}</span>
+                <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8]">{s.l}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {mine.length > 0 && (
-        <>
+        <div className="space-y-2.5">
           <div className="relative">
-            <Search className="w-4 h-4 text-gray-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-            <input className={`${INPUT} ps-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search title, doctor or notes', 'ابحث بالعنوان أو الطبيب أو الملاحظات')} aria-label={t('Search records', 'بحث في السجلات')} />
+            <Search className="w-4 h-4 text-[#7C7896] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+            <input
+              className="w-full py-2.5 ps-10 pe-4 rounded-2xl bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] text-[13.5px] text-[#17152B] dark:text-white placeholder-[#7C7896] outline-none focus:border-[#4F46E5]/50 shadow-xs transition"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t('Search title, doctor or notes', 'ابحث بالعنوان أو الطبيب أو الملاحظات')}
+              aria-label={t('Search records', 'بحث في السجلات')}
+            />
           </div>
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label={t('Categories', 'التصنيفات')}>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label={t('Categories', 'التصنيفات')}>
             <Chip on={cat === 'all'} onClick={() => setCat('all')}>{t('All', 'الكل')} · {mine.length}</Chip>
             {MEDICAL_CATEGORIES.filter((c) => counts.has(c.id)).map((c) => <Chip key={c.id} on={cat === c.id} onClick={() => setCat(c.id)}>{isAr ? c.ar : c.en} · {counts.get(c.id)}</Chip>)}
           </div>
-        </>
-      )}
-
-      {mine.length === 0 && (
-        <div className={`${CARD} text-center space-y-2 py-8`}>
-          <FileText className="w-8 h-8 mx-auto text-[#4F46E5]" />
-          <p className="font-bold text-sm">{parent ? t('No medical records yet', 'لا توجد سجلات طبية بعد') : t('Nothing shared yet', 'لم تتم مشاركة شيء بعد')}</p>
-          <p className="text-xs text-[#6B6785] max-w-xs mx-auto">
-            {parent
-              ? t('Keep reports from the last years in one safe place: diagnosis, EEG, medication, lab tests, school reports. Then share only what each therapist needs.', 'احتفظ بتقارير السنوات الماضية في مكان آمن واحد: التشخيص وتخطيط الدماغ والأدوية والتحاليل وتقارير المدرسة. ثم شارك لكل أخصائي ما يحتاجه فقط.')
-              : t('The family has not shared any medical records with your role. They choose what each person can see.', 'لم تشارك الأسرة أي سجلات طبية مع دورك. هم من يختار ما يراه كل شخص.')}
-          </p>
-          {parent && <button type="button" onClick={() => setForm({ record: null })} className={`${BTN} mt-2`}>{t('Add the first record', 'أضف أول سجل')}</button>}
         </div>
       )}
 
-      {mine.length > 0 && shown.length === 0 && <p className="text-sm text-[#6B6785] text-center py-6">{t('Nothing matches. Try another word or category.', 'لا توجد نتائج. جرّب كلمة أو تصنيفاً آخر.')}</p>}
+      {mine.length === 0 && (
+        <div className="rounded-[22px] bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] shadow-card text-center space-y-3 py-10 px-6">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] flex items-center justify-center">
+            <FileText className="w-7 h-7" />
+          </div>
+          <p className="font-heading font-bold text-base text-[#17152B] dark:text-white">{parent ? t('Your child’s private medical vault', 'خزينة السجلات الطبية الخاصة بطفلك') : t('Nothing shared yet', 'لم تتم مشاركة شيء بعد')}</p>
+          <p className="text-xs text-[#6B6785] dark:text-[#9D99B8] max-w-xs mx-auto leading-relaxed">
+            {parent
+              ? t('Keep diagnosis, EEG, medication, lab tests and school reports in one secure place — and share only what each therapist needs.', 'احتفظ بالتشخيص وتخطيط الدماغ والأدوية والتحاليل وتقارير المدرسة في مكان آمن واحد — وشارك لكل أخصائي ما يحتاجه فقط.')
+              : t('The family has not shared any medical records with your role. They choose what each person can see.', 'لم تشارك الأسرة أي سجلات طبية مع دورك. هم من يختار ما يراه كل شخص.')}
+          </p>
+          {parent && (
+            <button
+              type="button"
+              onClick={() => setForm({ record: null })}
+              className="mt-1 px-5 py-2.5 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs active:scale-95 transition"
+            >
+              <Plus className="w-4 h-4" />{t('Add the first record', 'أضف أول سجل')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {mine.length > 0 && shown.length === 0 && <p className="text-sm text-[#6B6785] text-center py-8">{t('Nothing matches. Try another word or category.', 'لا توجد نتائج. جرّب كلمة أو تصنيفاً آخر.')}</p>}
 
       {years.map(([year, list]) => (
-        <section key={year} aria-label={year} className="space-y-2">
-          <h3 className="text-xs font-bold tracking-wider text-[#6B6785] uppercase">{year}</h3>
-          {list.map((r) => {
-            const c = categoryOf(r.category);
-            return (
-              <button key={r.id} type="button" onClick={() => setOpenId(r.id)} data-testid="record-card" className={`${CARD} w-full text-start space-y-1.5 hover:border-[#4F46E5]/50 transition`}>
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-bold text-sm leading-snug">{r.title}</p>
-                  {r.files.length > 0 && <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold text-[#6B6785]"><Paperclip className="w-3 h-3" />{r.files.length}</span>}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${c.color}`}>{isAr ? c.ar : c.en}</span>
-                  <span className="text-[11px] text-[#6B6785]">{dateText(r.date, isAr)}</span>
-                  {r.provider && <span className="text-[11px] text-[#6B6785] truncate max-w-[180px]">· {r.provider}</span>}
-                </div>
-                {parent && <ShareChip s={r.sharing} isAr={isAr} />}
-              </button>
-            );
-          })}
+        <section key={year} aria-label={year} className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <h3 className="text-[11px] font-bold tracking-wider text-[#6B6785] dark:text-[#9D99B8] uppercase">{year}</h3>
+            <span className="text-[11px] font-semibold text-[#7C7896] tabular-nums">{list.length} {t(list.length === 1 ? 'record' : 'records', 'سجلات')}</span>
+          </div>
+          <div className="space-y-2.5">
+            {list.map((r) => {
+              const c = categoryOf(r.category);
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setOpenId(r.id)}
+                  data-testid="record-card"
+                  className="w-full rounded-[22px] bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] p-4 shadow-card text-start flex items-center gap-3 hover:border-[#4F46E5]/50 active:scale-[0.99] transition"
+                >
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-heading font-bold text-[14.5px] text-[#17152B] dark:text-white leading-snug" dir="auto">{r.title}</p>
+                      {r.files.length > 0 && (
+                        <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F4F1EA] dark:bg-[#231F3D] text-[10.5px] font-bold text-[#5C5975] dark:text-[#B9B5D6] tabular-nums">
+                          <Paperclip className="w-3 h-3" />{r.files.length}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${c.color}`}>{isAr ? c.ar : c.en}</span>
+                      <span className="text-[11px] font-medium text-[#6B6785] dark:text-[#9D99B8]">{dateText(r.date, isAr)}</span>
+                      {r.provider && <span className="text-[11px] text-[#6B6785] dark:text-[#9D99B8] truncate max-w-[180px]" dir="auto">· {r.provider}</span>}
+                    </div>
+                    {parent && <ShareChip s={r.sharing} isAr={isAr} />}
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#9D99B8] shrink-0 rtl:rotate-180" />
+                </button>
+              );
+            })}
+          </div>
         </section>
       ))}
 

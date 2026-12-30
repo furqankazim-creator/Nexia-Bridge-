@@ -6,7 +6,7 @@ export const OWN_THREAD: Partial<Record<RoleType, string>> = {
   speech: 'contact-slp',
   ot: 'contact-ot',
   teacher: 'contact-teacher',
-  remedial: 'contact-teacher',
+  remedial: 'contact-remedial',
   supervisor: 'contact-circle',
 };
 
@@ -15,7 +15,8 @@ export const THREAD_ROLES: Record<string, RoleType[]> = {
   'contact-slp': ['speech'],
   'contact-ot': ['ot'],
   'contact-bcba': ['behavior'],
-  'contact-teacher': ['teacher', 'remedial'],
+  'contact-teacher': ['teacher'],
+  'contact-remedial': ['remedial'],
   'contact-circle': ['supervisor'],
 };
 

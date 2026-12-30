@@ -29,7 +29,8 @@ const GROUPS: Group[] = [
 export interface PortalIntent { group: string; add?: boolean; caseFilter?: CaseFilter; childId?: string; userId?: string; centerId?: string; team?: boolean }
 interface Props { data: AdminData; orgWide: boolean; myCenterId: string | null; notify: (m: string) => void; intent?: PortalIntent | null; onIntentDone?: () => void }
 interface Ctx extends Props { group: Group; setSheet: (s: SheetState | null) => void; setCreated: (c: Created | null) => void }
-type SheetState = { kind: 'add'; childId?: string; centerId?: string } | { kind: 'edit'; u: AdminUser };
+// groupId: which kind of account the sheet is for, when it is not the open tab (parents are managed from Families).
+type SheetState = { kind: 'add'; childId?: string; centerId?: string; groupId?: string } | { kind: 'edit'; u: AdminUser; groupId?: string };
 interface Created { text: string; note?: string; emailed?: boolean }
 
 const DOT: Record<string, string> = { owner: 'bg-indigo-800', admin: 'bg-slate-600', behavior: 'bg-indigo-500', speech: 'bg-sky-500', ot: 'bg-amber-500', remedial: 'bg-violet-500', teacher: 'bg-emerald-500', supervisor: 'bg-slate-600', parent: 'bg-rose-400' };
@@ -64,7 +65,8 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
   const [role, setRole] = useState<Role>(u?.role ?? group.roles[0]);
   const initialCentre = u ? u.centerId ?? '' : presetCentre ?? myCenterId ?? '';
   const [centerId, setCenterId] = useState(initialCentre);
-  const [scope, setScope] = useState<StaffScope>(u?.scope ?? (group.id === 'supervisor' ? (initialCentre ? 'center' : orgWide ? 'all' : 'assigned') : 'assigned'));
+  const normalizedExistingScope = u ? (u.role === 'supervisor' && u.centerId && u.scope === 'assigned' ? 'center' : u.scope) : undefined;
+  const [scope, setScope] = useState<StaffScope>(normalizedExistingScope ?? (group.id === 'supervisor' ? (initialCentre ? 'center' : orgWide ? 'all' : 'assigned') : 'assigned'));
   const [childIds, setChildIds] = useState<string[]>(u?.childIds ?? (isParent && childId ? [childId] : []));
   const [tried, setTried] = useState(false);
   const close = () => setSheet(null);
@@ -75,7 +77,7 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
   const showCentre = centers.some((c) => !c.archived) || !!u?.centerId;
   const err = name.trim().length < 2 ? 'Enter a name.' : !u && !/^\S+@\S+\.\S+$/.test(email) ? 'Enter a valid email.' : !u && password.length < 8 ? 'Password needs 8 or more characters.' : isParent && childIds.length === 0 ? 'Choose the parent’s child.' : isCentreAdmin && !centerId ? 'Choose a centre.' : byCenter && !centerId ? 'Whole-centre visibility needs a centre.' : '';
   const centerName = centers.find((c) => c.id === centerId)?.name;
-  const toggle = (id: string) => setChildIds(isParent ? [id] : childIds.includes(id) ? childIds.filter((x) => x !== id) : [...childIds, id]);
+  const toggle = (id: string) => setChildIds(childIds.includes(id) ? childIds.filter((x) => x !== id) : [...childIds, id]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +138,7 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
             <Field label={tr("Full name")}><input aria-label={tr("Full name")} autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} required className={INPUT} dir="auto" /></Field>
             <Field label={tr("Email (their sign-in)")}><input aria-label={tr("Email")} type="email" inputMode="email" autoComplete="off" readOnly={!!u} value={email} onChange={(event) => setEmail(event.target.value)} maxLength={160} required className={`${INPUT} ${u ? 'opacity-70' : ''}`} /></Field>
             <Field label={tr("Phone (optional)")}><input aria-label={tr("Phone")} type="tel" autoComplete="off" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={30} className={INPUT} /></Field>
+            {isParent && <Field label={tr("Relationship (optional)")}><input aria-label={tr("Relationship")} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} placeholder={tr("e.g. Mother, Father, Guardian")} className={INPUT} dir="auto" /></Field>}
             {!isParent && !isStaff && <Field label={tr("Job title (optional)")}><input aria-label={tr("Title")} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} className={INPUT} dir="auto" /></Field>}
           </div>
         </FormSection>
@@ -166,7 +169,7 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
           </FormSection>
         )}
         {isOwner && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">{tr("A Super Admin can manage everything, including other Super Admins. Give this only to someone you fully trust.")}</p>}
-        {!isOwner && <FormSection title={isParent ? tr('Their child') : isAdmin ? tr('Centre') : showCentre ? tr('Centre and access') : tr('Access')} icon={isParent || (!showCentre && !isAdmin) ? Users : Building2}>
+        {!isOwner && <FormSection title={isParent ? tr('Their children') : isAdmin ? tr('Centre') : showCentre ? tr('Centre and access') : tr('Access')} icon={isParent || (!showCentre && !isAdmin) ? Users : Building2}>
           {!isParent && (showCentre || isAdmin) && <Field label={tr("Centre")}><select aria-label={tr("Centre")} disabled={!orgWide} value={centerId} onChange={(e) => { const next = e.target.value; setCenterId(next); setChildIds([]); if (role === 'supervisor') setScope(next ? 'center' : orgWide ? 'all' : 'assigned'); else if (!next || scope === 'all') setScope('assigned'); }} className={INPUT}><option value="">{isAdmin ? tr('Choose a centre') : tr('No centre')}</option>{centers.filter((c) => !c.archived || c.id === u?.centerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
           {isStaff && (showCentre || canSeeAll) && (
             <div role="group" aria-label={tr("Visibility")}>
@@ -180,8 +183,8 @@ const AccountSheet: React.FC<{ ctx: Ctx; u?: AdminUser; childId?: string; preset
             </div>
           )}
           {!isAdmin && !byCenter && !seesAll && (
-            <div role="group" aria-label={isParent ? tr('Their child') : tr('Children they work with')}>
-              {!isParent && <span className="mb-1.5 block text-sm font-semibold">{tr("Children they work with")}</span>}
+            <div role="group" aria-label={isParent ? tr('Their children') : tr('Children they work with')}>
+              <span className="mb-1.5 block text-xs text-[#6B6785] dark:text-indigo-200">{isParent ? tr('Select one or more children for this parent account.') : tr('Children they work with')}</span>
               <div className="flex flex-wrap gap-2" data-testid="child-chips">{eligible.length === 0 ? <span className="text-xs text-[#6B6785]">{tr("No children yet.")}</span> : eligible.map((k) => <Chip key={k.id} on={childIds.includes(k.id)} onClick={() => toggle(k.id)}>{k.name}</Chip>)}</div>
             </div>
           )}
@@ -229,31 +232,39 @@ export const PortalsTab: React.FC<Props> = (props) => {
   const [addChild, setAddChild] = useState(false);
   useEffect(() => {
     if (!props.intent) return;
-    const { group, add, caseFilter, childId, userId, centerId, team } = props.intent;
+    const { add, caseFilter, childId, userId, centerId, team } = props.intent;
+    // Parents have no tab of their own: they are managed with their children under Families.
+    const isParentIntent = props.intent.group === 'parent';
+    const group = isParentIntent ? 'children' : props.intent.group;
     setPick(group);
     setQ('');
     setCaseFilter(caseFilter ?? 'all');
-    if (group === 'children') {
+    if (group === 'children' && !isParentIntent) {
       setAddChild(!!add);
       const child = childId ? kids.find((k) => k.id === childId) : undefined;
       if (child) { setOpenTeam(!!team); setOpenCase(child); }
     }
-    else if (add) setSheet({ kind: 'add', childId, centerId });
+    if (isParentIntent && add) setSheet({ kind: 'add', childId, groupId: 'parent' });
+    else if (group !== 'children' && add) setSheet({ kind: 'add', childId, centerId });
     else if (userId) {
       const account = users.find((person) => person.id === userId);
-      if (account) setSheet({ kind: 'edit', u: account });
+      if (account) setSheet({ kind: 'edit', u: account, groupId: account.role === 'parent' ? 'parent' : undefined });
     }
     props.onIntentDone?.();
   }, [props.intent, props.onIntentDone, users, kids]);
+  // A parent login is added and managed from the child's family card; the Families tab stays open.
   const addParent = (childId: string) => {
     setOpenCase(null);
-    setPick('parent');
-    setQ('');
-    setSheet({ kind: 'add', childId });
+    setSheet({ kind: 'add', childId, groupId: 'parent' });
   };
-  const groups = GROUPS.filter((g) => props.orgWide || (g.id !== 'admin' && g.id !== 'owner'));
+  const editParent = (u: AdminUser) => {
+    setOpenCase(null);
+    setSheet({ kind: 'edit', u, groupId: 'parent' });
+  };
+  const groups = GROUPS.filter((g) => g.id !== 'parent' && (props.orgWide || (g.id !== 'admin' && g.id !== 'owner')));
   const group = groups.find((g) => g.id === pick);
   const ctx: Ctx = { ...props, group: group ?? GROUPS[0], setSheet, setCreated };
+  const sheetCtx: Ctx = { ...ctx, group: GROUPS.find((g) => g.id === sheet?.groupId) ?? ctx.group };
   const hasCentres = centers.some((c) => !c.archived);
   const needsCentre = group?.id === 'admin' && !hasCentres;
 
@@ -285,7 +296,7 @@ export const PortalsTab: React.FC<Props> = (props) => {
         <p className="text-sm text-[#6B6785]">{tr("Manage each portal’s people, children and settings")}</p>
       </div>
       <div className="flex flex-wrap gap-2 rounded-2xl border border-indigo-100 bg-white/75 p-2.5 dark:border-[#38325E] dark:bg-[#1F1B3A]" data-testid="portal-strip" role="tablist" aria-label={tr("Portals")}>
-        {[{ id: 'children', label: 'Children', dot: 'bg-slate-500', n: kids.filter((k) => !k.archived).length }, ...groups.map((g) => ({ id: g.id, label: g.label, dot: DOT[g.id], n: users.filter((u) => matches(g, u)).length }))].map((x) => {
+        {[{ id: 'children', label: 'Families', dot: 'bg-rose-400', n: kids.filter((k) => !k.archived).length }, ...groups.map((g) => ({ id: g.id, label: g.label, dot: DOT[g.id], n: users.filter((u) => matches(g, u)).length }))].map((x) => {
           const on = pick === x.id;
           return (
             <button key={x.id} type="button" role="tab" aria-selected={on} data-pill={x.id} onClick={() => { setPick(x.id); setQ(''); setCaseFilter('all'); setAddChild(false); }}
@@ -312,7 +323,7 @@ export const PortalsTab: React.FC<Props> = (props) => {
         </div>
       )}
 
-      {pick === 'children' && <CasesTab {...props} filter={caseFilter} onFilterChange={setCaseFilter} adding={addChild} onAddingChange={setAddChild} onAddParent={addParent} />}
+      {pick === 'children' && <CasesTab {...props} filter={caseFilter} onFilterChange={setCaseFilter} adding={addChild} onAddingChange={setAddChild} onAddParent={addParent} onEditParent={editParent} />}
 
       {group && (
         <>
@@ -333,14 +344,20 @@ export const PortalsTab: React.FC<Props> = (props) => {
           <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-4">
           {shown.map((u) => (
             <div key={u.id} className={`${CARD} flex min-w-0 items-start gap-3 transition hover:border-indigo-300 ${u.disabled ? 'opacity-75' : ''}`} data-testid="person" data-role={u.role} data-disabled={u.disabled ? 'true' : 'false'}>
-              <span className={`size-11 rounded-xl grid place-items-center font-heading font-bold text-base shrink-0 text-white ${DOT[group?.id ?? 'parent'] ?? 'bg-slate-500'}`} aria-hidden="true">{u.name.replace(/^(Dr\.?|Mr\.?|Ms\.?|Mrs\.?)\s+/i, '').trim().charAt(0).toUpperCase()}</span>
+              <span className={`size-11 rounded-xl overflow-hidden grid place-items-center font-heading font-bold text-base shrink-0 text-white ${DOT[group?.id ?? 'parent'] ?? 'bg-slate-500'}`} aria-hidden="true">
+                {u.avatar ? (
+                  <img src={u.avatar} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  u.name.replace(/^(Dr\.?|Mr\.?|Ms\.?|Mrs\.?)\s+/i, '').trim().charAt(0).toUpperCase()
+                )}
+              </span>
               <span className="min-w-0 flex-1">
                 <b className="block truncate font-heading text-base font-semibold tracking-tight">{u.name}</b>
                 <span className="mt-1 block truncate text-sm text-[#6B6785] dark:text-indigo-200">{u.role === 'parent' ? u.childIds.map(childName).join(', ') : [u.title || (u.role === 'admin' ? (u.centerId ? 'Centre Admin' : 'Super Admin') : roleName(u.role)), u.role !== 'admin' && (hasCentres || u.centerId) || u.centerId ? centerName(u.centerId) : ''].filter(Boolean).join(' · ')}</span>
                 {u.specialty && <span className="mt-1 block truncate text-xs text-[#6B6785] dark:text-indigo-200">{u.specialty}</span>}
                 <span className="mt-2.5 flex flex-wrap gap-1.5">
                   <AccountStatus user={u} />
-                  {u.role !== 'parent' && !(u.role === 'admin' && !u.centerId) && <Pill tone="indigo">{u.scope === 'all' ? tr('All children') : u.scope === 'center' ? tr('Whole centre') : `${u.childIds.length} ${u.childIds.length === 1 ? 'child' : 'children'}`}</Pill>}
+                  {u.role !== 'parent' && !(u.role === 'admin' && !u.centerId) && <Pill tone="indigo">{u.scope === 'all' ? tr('All children') : (u.scope === 'center' || (u.role === 'supervisor' && !!u.centerId)) ? tr('Whole centre') : `${u.childIds.length} ${u.childIds.length === 1 ? 'child' : 'children'}`}</Pill>}
                 </span>
               </span>
               <button type="button" aria-label={tr(`Settings for ${u.name}`)} onClick={() => setSheet({ kind: 'edit', u })} className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-400/15 dark:text-indigo-200" data-testid="person-settings"><Settings2 className="w-4 h-4" /></button>
@@ -356,9 +373,9 @@ export const PortalsTab: React.FC<Props> = (props) => {
         </>
       )}
 
-      {sheet?.kind === 'add' && <AccountSheet ctx={ctx} childId={sheet.childId} presetCentre={sheet.centerId} />}
-      {sheet?.kind === 'edit' && <AccountSheet ctx={ctx} u={sheet.u} />}
-      {openCase && <CaseSheet ctx={{ data, orgWide, myCenterId, notify, onAddParent: addParent, setOpen: (k) => setOpenCase(k) }} k={openCase} editTeam={openTeam} />}
+      {sheet?.kind === 'add' && <AccountSheet ctx={sheetCtx} childId={sheet.childId} presetCentre={sheet.centerId} />}
+      {sheet?.kind === 'edit' && <AccountSheet ctx={sheetCtx} u={sheet.u} />}
+      {openCase && <CaseSheet key={openCase.id} ctx={{ data, orgWide, myCenterId, notify, onAddParent: addParent, onEditParent: editParent, setOpen: (k) => setOpenCase(k) }} k={kids.find((x) => x.id === openCase.id) ?? openCase} editTeam={openTeam} />}
     </div>
   );
 };

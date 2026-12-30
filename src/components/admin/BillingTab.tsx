@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { tr } from '../../i18n/tr';
-import { CalendarDays, Copy, Minus, Plus, Users } from 'lucide-react';
-import { type AdminInvoice, type InvoiceStatus } from '../../api/client';
+import { isArabicUi, tr } from '../../i18n/tr';
+import { CalendarDays, Copy, Minus, Plus, Printer, Users } from 'lucide-react';
+import { printHtml } from '../../utils/phoneBridge';
+import { DEFAULT_GENERAL, type AdminCenter, type AdminInvoice, type InvoiceStatus, type OrgSettings } from '../../api/client';
 import { isOverdue } from './workQueue';
 import type { AdminData } from './useAdminData';
 import { BTN, BTN_GHOST, BTN_DANGER, CARD, Chip, Empty, Field, INPUT, Pill, Sheet, SheetFooter, longDate, money, monthYear } from './adminUi';
@@ -20,7 +21,7 @@ export const BillingTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify,
   const kidName = (id: string | null) => kids.find((k) => k.id === id)?.name;
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name;
   const list = invoices.filter((i) => filter === 'overdue' ? isOverdue(i) : filter === 'all' || i.status === filter);
-  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', `Amount: ${money(i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
+  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', ...((i.vatPercent ?? 0) > 0 ? [`Subtotal: ${money(i.amount, i.currency)}`, `VAT ${i.vatPercent}%: ${money(i.vatAmount ?? 0, i.currency)}`] : []), `Total: ${money(i.total ?? i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
 
 
 
@@ -55,7 +56,7 @@ export const BillingTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify,
         </div>
       )}
       <div className="grid grid-cols-3 gap-2" data-testid="billing-totals">
-        {([['Draft', totals.draft], ['Outstanding', totals.outstanding], ['Paid', totals.paid]] as const).map(([l, v]) => <div key={l} className={`${CARD} !p-3 text-center`}><b className="block text-sm font-heading tabular-nums" data-testid={`total-${l.toLowerCase()}`}>{money(v)}</b><span className="text-[10px] text-[#6B6785]">{tr(l)}</span></div>)}
+        {([['Draft', totals.draft], ['Outstanding', totals.outstanding], ['Paid', totals.paid]] as const).map(([l, v]) => <div key={l} className={`${CARD} !p-3 text-center`}><b className="block text-sm font-heading tabular-nums" data-testid={`total-${l.toLowerCase()}`}>{money(v, data.settings?.general?.currency)}</b><span className="text-[10px] text-[#6B6785]">{tr(l)}</span></div>)}
       </div>
       </div>
       <div className="flex gap-2 flex-wrap">{(['all', 'overdue', 'draft', 'issued', 'paid', 'void'] as const).map((f) => <Chip key={f} on={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? tr('All') : f[0].toUpperCase() + f.slice(1)}</Chip>)}</div>
@@ -64,7 +65,7 @@ export const BillingTab: React.FC<Props> = ({ data, orgWide, myCenterId, notify,
       {list.map((i) => (
         <button key={i.id} type="button" onClick={() => setOpen(i)} className={`${CARD} w-full text-start flex items-center justify-between gap-3`} data-testid="invoice-card" data-status={i.status}>
           <span className="min-w-0"><b className="block text-sm truncate" dir="auto">{i.description}</b><span className="block text-xs text-[#6B6785] truncate">{i.number} · {kidName(i.childId) ?? centerName(i.centerId) ?? tr('Organisation')}{i.dueDate ? tr(` · due ${i.dueDate}`) : ''}</span></span>
-          <span className="text-end shrink-0"><b className="block text-sm tabular-nums">{money(i.amount, i.currency)}</b><Pill tone={TONE[i.status]}>{i.status}</Pill></span>
+          <span className="text-end shrink-0"><b className="block text-sm tabular-nums">{money(i.total ?? i.amount, i.currency)}</b><Pill tone={TONE[i.status]}>{i.status}</Pill></span>
         </button>
       ))}
       </div>
@@ -81,12 +82,16 @@ const Form: React.FC<{ ctx: Ctx; inv?: AdminInvoice }> = ({ ctx, inv }) => {
   const { kids, centers, run, busy } = data;
   const kidName = (id: string | null) => kids.find((k) => k.id === id)?.name;
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name;
-  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', `Amount: ${money(i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
+  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', ...((i.vatPercent ?? 0) > 0 ? [`Subtotal: ${money(i.amount, i.currency)}`, `VAT ${i.vatPercent}%: ${money(i.vatAmount ?? 0, i.currency)}`] : []), `Total: ${money(i.total ?? i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
   const [description, setDescription] = useState(inv?.description ?? '');
   const [amount, setAmount] = useState(inv ? String(inv.amount) : '');
   const [childId, setChildId] = useState(inv?.childId ?? '');
   const [centerId, setCenterId] = useState(inv?.centerId ?? myCenterId ?? '');
-  const [dueDate, setDueDate] = useState(inv?.dueDate ?? '');
+  const general = data.settings?.general;
+  const cur = inv?.currency ?? general?.currency ?? 'SAR';
+  const vat = inv ? inv.vatPercent ?? 0 : general?.vatPercent ?? 0;
+  // A new invoice is due after the organisation's usual payment terms (Settings → General); 0 days leaves it open.
+  const [dueDate, setDueDate] = useState(inv ? inv.dueDate ?? '' : general?.invoiceDueDays ? new Date(Date.now() + general.invoiceDueDays * 86_400_000).toISOString().slice(0, 10) : '');
   const [tried, setTried] = useState(false);
   const num = Number(amount);
   const err = description.trim().length < 2 ? 'Describe what the invoice is for.' : !(num > 0) ? 'Enter an amount above zero.' : '';
@@ -98,7 +103,8 @@ const Form: React.FC<{ ctx: Ctx; inv?: AdminInvoice }> = ({ ctx, inv }) => {
       if (ok) close();
     }}>
       <Field label={tr("Description")}><input aria-label={tr("Description")} value={description} onChange={(e) => setDescription(e.target.value)} className={INPUT} dir="auto" placeholder={tr("e.g. Speech sessions, May")} /></Field>
-      <Field label={tr("Amount (SAR)")}><input aria-label={tr("Amount")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={INPUT} /></Field>
+      <Field label={tr(`Amount (${cur})`)}><input aria-label={tr("Amount")} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className={INPUT} /></Field>
+      {vat > 0 && <p className="-mt-1 text-xs text-[#6B6785] tabular-nums" data-testid="vat-preview">{tr(`VAT ${vat}% is added: total ${money(num > 0 ? Math.round((num + Math.round(num * vat) / 100) * 100) / 100 : 0, cur)}`)}</p>}
       {!inv && <Field label={tr("Child (optional)")}><select aria-label={tr("Child")} value={childId} onChange={(e) => setChildId(e.target.value)} className={INPUT}><option value="">{tr("Not for one child")}</option>{kids.filter((k) => !k.archived).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></Field>}
       {!inv && !childId && orgWide && centers.some((c) => !c.archived) && <Field label={tr("Centre")}><select aria-label={tr("Centre")} value={centerId} onChange={(e) => setCenterId(e.target.value)} className={INPUT}><option value="">{tr("Whole organisation")}</option>{centers.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
       <Field label={tr("Due date (optional)")}><input aria-label={tr("Due date")} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={INPUT} /></Field>
@@ -111,21 +117,47 @@ const InvoiceSheet: React.FC<{ ctx: Ctx; i: AdminInvoice }> = ({ ctx, i }) => {
   const { kids, centers, run, busy } = data;
   const kidName = (id: string | null) => kids.find((k) => k.id === id)?.name;
   const centerName = (id: string | null) => centers.find((c) => c.id === id)?.name;
-  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', `Amount: ${money(i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
+  const text = (i: AdminInvoice) => [`${i.number} · ${i.description}`, kidName(i.childId) ? `Child: ${kidName(i.childId)}` : '', centerName(i.centerId) ? `Centre: ${centerName(i.centerId)}` : '', ...((i.vatPercent ?? 0) > 0 ? [`Subtotal: ${money(i.amount, i.currency)}`, `VAT ${i.vatPercent}%: ${money(i.vatAmount ?? 0, i.currency)}`] : []), `Total: ${money(i.total ?? i.amount, i.currency)}`, i.dueDate ? `Due: ${i.dueDate}` : '', `Status: ${i.status}`].filter(Boolean).map((line) => tr(line)).join('\n');
   const set = async (status: InvoiceStatus, ok: string) => { if (await run(() => data.api.patchInvoice(i.id, { status }), ok)) setOpen(null); };
   return (
     <Sheet title={i.number} onClose={() => setOpen(null)}>
       {i.status === 'draft' ? <Form ctx={ctx} inv={i} /> : (
-        <div className="space-y-1 text-sm"><p className="font-bold" dir="auto">{i.description}</p><p className="text-xs text-[#6B6785]">{kidName(i.childId) ?? centerName(i.centerId) ?? tr('Organisation')}{i.dueDate ? tr(` · due ${i.dueDate}`) : ''}</p><p className="text-xl font-heading font-bold tabular-nums">{money(i.amount, i.currency)}</p><Pill tone={TONE[i.status]}>{i.status}</Pill></div>
+        <div className="space-y-1 text-sm"><p className="font-bold" dir="auto">{i.description}</p><p className="text-xs text-[#6B6785]">{kidName(i.childId) ?? centerName(i.centerId) ?? tr('Organisation')}{i.dueDate ? tr(` · due ${i.dueDate}`) : ''}</p><p className="text-xl font-heading font-bold tabular-nums">{money(i.total ?? i.amount, i.currency)}</p>{(i.vatPercent ?? 0) > 0 && <p className="text-xs text-[#6B6785] tabular-nums">{tr(`Includes VAT ${i.vatPercent}%: ${money(i.vatAmount ?? 0, i.currency)}`)}</p>}<Pill tone={TONE[i.status]}>{i.status}</Pill></div>
       )}
       <div className="flex flex-wrap gap-2 pt-1">
         {i.status === 'draft' && <button type="button" disabled={busy} className={BTN} onClick={() => void set('issued', `${i.number} issued.`)}>{tr("Issue")}</button>}
         {i.status === 'issued' && <button type="button" disabled={busy} className={BTN} onClick={() => void set('paid', `${i.number} marked paid.`)}>{tr("Mark paid")}</button>}
         {(i.status === 'draft' || i.status === 'issued') && <button type="button" disabled={busy} className={BTN_DANGER} onClick={() => { if (window.confirm(tr(`Void ${i.number}?`))) void set('void', `${i.number} voided.`); }}>{tr("Void")}</button>}
         <button type="button" className={`${BTN_GHOST} flex items-center gap-1`} onClick={async () => { try { await navigator.clipboard.writeText(text(i)); notify(tr('Invoice text copied.')); } catch { notify(tr('Copy is not available here.')); } }}><Copy className="w-3.5 h-3.5" />{tr(" Copy text")}</button>
+        {data.settings && <button type="button" data-testid="print-invoice" className={`${BTN_GHOST} flex items-center gap-1`} onClick={() => { if (printHtml(invoiceHtml(i, data.settings!, kidName(i.childId) ?? centerName(i.centerId) ?? '', centers.find((c) => c.id === i.centerId)), i.number) === 'blocked') notify(tr('Your browser blocked the print window. Allow pop-ups, or copy the text instead.')); }}><Printer className="w-3.5 h-3.5" />{tr(" Print")}</button>}
       </div>
     </Sheet>
   );};
+
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** A printable invoice with the clinic's logo, contact details and tax number (Settings → General). */
+export function invoiceHtml(i: AdminInvoice, s: OrgSettings, billTo: string, centre?: AdminCenter): string {
+  const og = s.general ?? DEFAULT_GENERAL;
+  // The invoice's centre speaks for itself where it has its own contact details.
+  const g = { ...og, address: centre?.address || og.address, phone: centre?.contactPhone || og.phone, email: centre?.contactEmail || og.email };
+  const ar = isArabicUi();
+  const w = (en: string) => esc(tr(en));
+  const m = (n: number) => esc(money(n, i.currency));
+  const row = (label: string, value: string, strong = false) => `<tr${strong ? ' class="total"' : ''}><td>${label}</td><td class="num">${value}</td></tr>`;
+  const vat = i.vatPercent ?? 0;
+  const contact = [g.address, g.phone, g.email].filter(Boolean).map(esc).join(' · ');
+  const issued = (i.issuedAt ?? i.createdAt ?? '').slice(0, 10);
+  return `<!doctype html><html dir="${ar ? 'rtl' : 'ltr'}" lang="${ar ? 'ar' : 'en'}"><head><meta charset="utf-8"><title>${esc(i.number)}</title><style>
+body{font-family:system-ui,Arial,sans-serif;margin:40px;color:#1F1B3A;line-height:1.5}header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:2px solid #4F46E5;padding-bottom:16px}
+header img{max-height:72px;max-width:180px}h1{font-size:22px;margin:0}h2{font-size:28px;margin:0;color:#4F46E5}.muted{color:#6B6785;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:24px}
+td{padding:10px 8px;border-bottom:1px solid #E8E2D9;font-size:14px}.num{text-align:end;white-space:nowrap}.total td{font-weight:700;font-size:16px;border-top:2px solid #1F1B3A}.meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;margin-top:20px;font-size:14px}
+</style></head><body><header><div>${g.logo ? `<img src="${g.logo}" alt="">` : ''}<h1>${esc(s.name)}</h1>${centre ? `<p style="margin:2px 0"><b>${esc(centre.name)}</b></p>` : ''}${contact ? `<p class="muted">${contact}</p>` : ''}${g.taxNumber ? `<p class="muted">${w('Tax number')}: <span dir="ltr">${esc(g.taxNumber)}</span></p>` : ''}</div>
+<div style="text-align:end"><h2>${vat > 0 ? w('Tax invoice') : w('Invoice')}</h2><p dir="ltr"><b>${esc(i.number)}</b></p></div></header>
+<div class="meta">${billTo ? `<div><span class="muted">${w('Bill to')}</span><br><b>${esc(billTo)}</b></div>` : '<div></div>'}<div><span class="muted">${w('Date')}</span><br>${esc(issued)}${i.dueDate ? `<br><span class="muted">${w('Due date')}</span><br>${esc(i.dueDate)}` : ''}</div></div>
+<table>${row(esc(i.description), m(i.amount))}${vat > 0 ? row(`${w('VAT')} ${vat}%`, m(i.vatAmount ?? 0)) : ''}${row(w('Total'), m(i.total ?? i.amount), true)}</table>
+<p class="muted" style="margin-top:24px">${w(`Status: ${i.status}`)}</p></body></html>`;
+}
 
 const MAX_SEATS = 10_000;
 

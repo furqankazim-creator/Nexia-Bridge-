@@ -121,7 +121,7 @@ export const AdminPortal: React.FC = () => {
     const figures: [string, string | number, LucideIcon][] = [
       ['Children', kids.filter((k) => !k.archived).length, Users],
       ['Centers', centers.filter((c) => !c.archived).length, Building2],
-      ['Outstanding', money(data.totals.outstanding).replace(/\.00$/, ''), Wallet],
+      ['Outstanding', money(data.totals.outstanding, settings?.general?.currency).replace(/\.00$/, ''), Wallet],
       ['Sessions (30 days)', org.sessions30d, CalendarDays],
       ['Average performance', org.avgPerformance === null ? '—' : `${org.avgPerformance}%`, Activity],
       ['Home practice done', org.homeTasks.percent === null ? '—' : `${org.homeTasks.percent}%`, House],
@@ -137,27 +137,38 @@ export const AdminPortal: React.FC = () => {
     const recent = events.slice(0, 4);
     return (
       <div className="space-y-6 pb-28 md:space-y-8 md:pb-12 animate-in fade-in">
-        <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#252050] via-[#312767] to-[#49379A] p-6 text-white shadow-card sm:p-8 lg:p-10">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,#a99bff44,transparent_55%)]" aria-hidden="true" />
-          <div className="relative flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-indigo-200" data-testid="scope-line">
+        <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#4F46E5] via-[#4338CA] to-[#312E81] p-5 sm:p-7 text-white shadow-md">
+          <div className="pointer-events-none absolute -top-12 -end-12 w-44 h-44 rounded-full bg-white/10 blur-2xl" aria-hidden="true" />
+          <div className="relative flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-semibold tracking-wide backdrop-blur-xs" data-testid="scope-line">
+                <ShieldCheck className="w-3 h-3" aria-hidden="true" />
                 {isServerMode && !orgWide ? myCenterName ?? tr('Centre administration') : tr('Organisation administration')}
-              </p>
-              <h2 className="mt-2 break-words font-heading text-3xl font-bold tracking-tight sm:text-4xl" data-testid="org-title">{orgName}</h2>
+              </span>
+              <h2 className="break-words font-heading text-[24px] sm:text-3xl font-extrabold tracking-tight leading-tight" data-testid="org-title">{orgName}</h2>
             </div>
-            <button type="button" onClick={() => void refresh()} disabled={loading} aria-label={tr("Refresh dashboard")} className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/25 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            <button type="button" onClick={() => void refresh()} disabled={loading} aria-label={tr("Refresh dashboard")} className="grid size-10 shrink-0 place-items-center rounded-2xl border border-white/20 bg-white/12 text-white transition hover:bg-white/20 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
               {loading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4" aria-hidden="true" />}
             </button>
           </div>
-          <div className="relative mt-6 flex flex-wrap gap-2.5">
-            <button type="button" onClick={() => setInvite(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#35296B] transition hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" data-testid="invite-specialist">
-              <UserPlus className="size-4" aria-hidden="true" />{tr(" Add specialist")}</button>
-            <button type="button" onClick={() => goto('Portals', { group: 'children' })} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{tr("Manage children ")}<ArrowUpRight className="size-4" aria-hidden="true" />
+          <div className="relative mt-5 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+            <button type="button" onClick={() => setInvite(true)} className="col-span-2 sm:col-span-1 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2 text-xs sm:text-sm font-bold text-[#4338CA] shadow-xs transition hover:bg-indigo-50 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" data-testid="invite-specialist">
+              <UserPlus className="size-4 shrink-0" aria-hidden="true" /><span>{tr("Add specialist")}</span>
             </button>
-            <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20" onClick={() => goto('Portals', { group: 'children', add: true })}><Plus className="size-4" aria-hidden="true" />{tr(" Add child")}</button>
-            <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20" onClick={() => goto('Portals', { group: 'parent', add: true })}><Plus className="size-4" aria-hidden="true" />{tr(" Add parent")}</button>
-            {orgWide && <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20" onClick={() => { goto('Centers'); setAddCentre(true); }}><Plus className="size-4" aria-hidden="true" />{tr(" Add centre")}</button>}
+            <button type="button" onClick={() => goto('Portals', { group: 'children' })} className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              <span>{tr("Manage children")}</span><ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </button>
+            <button type="button" className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 active:scale-[0.98]" onClick={() => goto('Portals', { group: 'children', add: true })}>
+              <Plus className="size-3.5 shrink-0" aria-hidden="true" /><span>{tr("Add child")}</span>
+            </button>
+            <button type="button" className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 active:scale-[0.98]" onClick={() => goto('Portals', { group: 'parent', add: true })}>
+              <Plus className="size-3.5 shrink-0" aria-hidden="true" /><span>{tr("Add parent")}</span>
+            </button>
+            {orgWide && (
+              <button type="button" className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white backdrop-blur-xs transition hover:bg-white/25 active:scale-[0.98]" onClick={() => { goto('Centers'); setAddCentre(true); }}>
+                <Plus className="size-3.5 shrink-0" aria-hidden="true" /><span>{tr("Add centre")}</span>
+              </button>
+            )}
           </div>
         </section>
         {error && <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">{error}</p>}
@@ -196,14 +207,22 @@ export const AdminPortal: React.FC = () => {
 
         <section className={`${CARD} space-y-4`} aria-label={tr("Overview")}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="flex items-center gap-2 font-heading text-lg font-bold tracking-tight"><ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-300" aria-hidden="true" />{tr(" Overview")}</h3>
-            <button type="button" onClick={() => setReport(true)} className={BTN_GHOST}>{tr("Generate monthly summary")}</button>
+            <h3 className="flex items-center gap-2 font-heading text-lg font-extrabold text-[#17152B] dark:text-white tracking-tight">
+              <span className="w-7 h-7 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
+                <ShieldCheck className="size-4" aria-hidden="true" />
+              </span>
+              {tr("Overview")}
+            </h3>
+            <button type="button" onClick={() => setReport(true)} className={`${BTN_GHOST} !min-h-[36px] !px-3.5 !py-1.5 !text-xs`}>{tr("Generate monthly summary")}</button>
           </div>
-          <div className="-mx-2 grid grid-cols-2 border-t border-[#E8E2D9] pt-2 dark:border-[#38325E] sm:grid-cols-3 xl:grid-cols-6" data-testid="admin-figures">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6" data-testid="admin-figures">
             {figures.map(([label, value, Icon]) => (
-              <button key={label} type="button" onClick={() => tileGo(label)} className="group flex min-w-0 flex-col items-start gap-1 rounded-lg px-2 py-2.5 text-start hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-indigo-400/10" data-testid="figure-tile" data-label={label}>
-                <span className="flex items-center gap-1.5 text-xs font-medium leading-snug text-[#6B6785] dark:text-indigo-200"><Icon className="size-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />{tr(label)}</span>
-                <b className="max-w-full break-words font-heading text-lg font-bold tabular-nums group-hover:text-indigo-700 dark:group-hover:text-indigo-200">{loading || error ? '—' : value}</b>
+              <button key={label} type="button" onClick={() => tileGo(label)} className="group flex min-w-0 flex-col items-start gap-1.5 rounded-2xl border border-[#EFECE6] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] p-3 text-start transition hover:border-[#4F46E5]/40 hover:bg-[#EEF2FF]/50 dark:hover:bg-[#272252] focus-visible:outline-2 focus-visible:outline-[#4F46E5]" data-testid="figure-tile" data-label={label}>
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold leading-snug text-[#6B6785] dark:text-[#A9A5C7]">
+                  <Icon className="size-3.5 shrink-0 text-[#4F46E5] dark:text-[#A5B4FC]" aria-hidden="true" />
+                  <span className="truncate">{tr(label)}</span>
+                </span>
+                <b className="max-w-full break-words font-heading text-xl font-extrabold tabular-nums text-[#17152B] dark:text-white group-hover:text-[#4F46E5] dark:group-hover:text-[#A5B4FC]">{loading || error ? '—' : value}</b>
               </button>
             ))}
           </div>
@@ -231,7 +250,7 @@ export const AdminPortal: React.FC = () => {
               <div><p className="text-[11px] text-[#6B6785]">{tr("Billing Cycle")}</p><b className="text-sm leading-tight block">{plan ? tr(`${plan.billingCycle === 'annual' ? 'Annual' : 'Monthly'} (Billed ${monthYear(plan.billedOn)})`) : '—'}</b></div>
               <div><p className="text-[11px] text-[#6B6785]">{tr("Renewal")}</p><b className="text-sm leading-tight block">{plan ? longDate(plan.renewalDate) : '—'}</b></div>
             </div>
-            <button type="button" onClick={() => goto('Billing')} className="w-full py-2.5 rounded-xl border-[1.5px] border-[#4F46E5] bg-indigo-50/60 dark:bg-indigo-950/30 text-[#4F46E5] dark:text-indigo-300 text-sm font-bold flex items-center justify-center gap-2 active:scale-[0.99]" data-testid="manage-seats"><FileText className="w-4 h-4" />{tr(" Manage Seats & Invoices")}</button>
+            <button type="button" onClick={() => goto('Billing')} className="w-full py-2.5 rounded-2xl border border-[#4F46E5]/30 bg-[#EEF2FF]/70 dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] text-xs sm:text-sm font-bold flex items-center justify-center gap-2 hover:bg-[#EEF2FF] active:scale-[0.99] transition" data-testid="manage-seats"><FileText className="w-4 h-4" />{tr("Manage Seats & Invoices")}</button>
           </section>
 
           {/* Staff accounts */}
@@ -242,8 +261,8 @@ export const AdminPortal: React.FC = () => {
             </div>
             <div className="space-y-2">
               {staff.slice(0, 3).map((u) => (
-                <button key={u.id} type="button" onClick={() => goto('Portals', { group: GROUP_OF[u.role] })} className="w-full text-start rounded-xl border border-[#E8E2D9] dark:border-[#38325E] bg-[#FAF6F0]/60 dark:bg-[#252044] p-3 flex items-center justify-between gap-2" data-testid="home-staff-row">
-                  <span className="min-w-0"><b className="block text-sm truncate">{u.name}</b><span className="block text-xs text-[#4F46E5] truncate">{u.title || roleName(u.role)}</span></span>
+                <button key={u.id} type="button" onClick={() => goto('Portals', { group: GROUP_OF[u.role] })} className="w-full text-start rounded-2xl border border-[#EFECE6] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] hover:border-[#4F46E5]/40 p-3 flex items-center justify-between gap-2 transition" data-testid="home-staff-row">
+                  <span className="min-w-0"><b className="block text-sm font-bold text-[#17152B] dark:text-white truncate">{u.name}</b><span className="block text-xs font-semibold text-[#4F46E5] dark:text-[#A5B4FC] truncate">{u.title || roleName(u.role)}</span></span>
                   <AccountStatus user={u} />
                 </button>
               ))}

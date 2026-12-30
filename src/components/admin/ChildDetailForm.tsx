@@ -20,10 +20,24 @@ export const SUPPORT_LEVEL_LABEL: Record<Exclude<ChildSupportLevel, ''>, string>
 
 export const GUARDIAN_RELATIONS = ['Mother', 'Father', 'Legal guardian', 'Grandparent', 'Other'] as const;
 
-export const ChildProfileSummary: React.FC<{ child: Partial<ChildProfile> & { name?: string }; compact?: boolean }> = ({ child, compact }) => {
+function calcAgeYears(dob?: string): number | null {
+  if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const [y, m, d] = dob.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+  return age >= 0 ? age : null;
+}
+
+export const ChildProfileSummary: React.FC<{ child: Partial<ChildProfile> & { name?: string; age?: number }; compact?: boolean }> = ({ child, compact }) => {
+  const computedAge = calcAgeYears(child.dateOfBirth) ?? (child.age && child.age > 0 ? child.age : null);
+  const dobDisplay = child.dateOfBirth
+    ? (computedAge !== null ? `${child.dateOfBirth} (${tr(`${computedAge} yrs`)})` : child.dateOfBirth)
+    : (computedAge !== null ? tr(`${computedAge} yrs`) : '');
+
   const identity = [
     ['Preferred name', child.preferredName],
-    ['Date of birth', child.dateOfBirth],
+    [child.dateOfBirth ? 'Date of birth' : 'Age', dobDisplay],
     ['Enrolment date', child.enrolmentDate],
     ['Gender', child.gender ? tr(GENDER_LABEL[child.gender]) : ''],
     ['National or file ID', child.nationalId],

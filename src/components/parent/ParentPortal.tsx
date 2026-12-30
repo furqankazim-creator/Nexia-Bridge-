@@ -3,9 +3,11 @@ import { MedicalRecordsPanel } from '../medical/MedicalRecords';
 import { RealHome, RealProgress, RealSessions } from './RealParent';
 import { BehaviorPlanCard } from './BehaviorPlanCard';
 import { VoiceTipsCard } from './VoiceTipsCard';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Avatar, ChatComposer, ChatHeader, ChatListRow, ChatThread, messagePreview } from '../common/chat/WhatsAppChat';
+import { OWN_THREAD } from '../../utils/threads';
+import { Avatar, ChatRoom } from '../common/chat/WhatsAppChat';
+import { ChatLayout, ChatListPanel, ChatPlaceholder, byLatest, type ChatListItem } from '../common/chat/ChatList';
 import { StatusChipType, ChatContact, Target } from '../../types';
 import { 
   ShieldCheck, 
@@ -60,6 +62,7 @@ export const ParentPortal: React.FC = () => {
     setActiveTab, 
     language, 
     targets,
+    savedSessions,
     addSessionResult,
     contacts,
     activeContactId,
@@ -136,6 +139,8 @@ export const ParentPortal: React.FC = () => {
   };
 
   const activeContact = contacts.find(c => c.id === activeContactId);
+  // How many messages were unread when a chat was opened, for the "unread messages" line.
+  const unreadAtOpen = useRef<{ id: string | null; n: number }>({ id: null, n: 0 });
 
   // The real system builds Home, Progress and Sessions from what the team saved (see RealParent).
   const realNav = {
@@ -144,17 +149,6 @@ export const ParentPortal: React.FC = () => {
     openGoal: (tg: Target) => setSelectedTargetForDetail(tg),
   };
 
-  // Filter contacts matching Screenshot 3
-  const filteredContacts = contacts.filter(contact => {
-    const matchesSearch = contact.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          contact.roleTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          contact.lastMessage.toLowerCase().includes(searchQuery.toLowerCase());
-    if (!matchesSearch) return false;
-    if (chatCategoryFilter === 'therapists') return contact.category === 'therapists';
-    if (chatCategoryFilter === 'school') return contact.category === 'school';
-    if (chatCategoryFilter === 'unread') return (contact.unreadCount || 0) > 0;
-    return true;
-  });
 
   /* ---------------------------------------------------- */
   /* TAB 1: HOME (Exact match to Screenshot 1)           */
@@ -944,80 +938,113 @@ export const ParentPortal: React.FC = () => {
   /* TAB 3: TARGETS (IEP Goals, Origin & Dynamic History) */
   /* ---------------------------------------------------- */
   const renderTargetsTab = () => {
-    const childTargets = targets.filter(t => t.childId === activeChild.id);
+    const childTargets = targets.filter(t => t.childId === activeChild.id && (!isServerMode || t.approvalStatus === 'approved'));
+    const masteredCount = childTargets.filter(t => t.status === 'mastered').length;
+    const teachingCount = childTargets.length - masteredCount;
+    const nearCount = childTargets.filter(t => t.status !== 'mastered' && t.currentPerformance >= t.criterionThreshold - 5).length;
 
     const filtered = childTargets.filter(t => {
       const matchesSearch = t.name.toLowerCase().includes(targetSearchQuery.toLowerCase()) ||
                             t.domain.toLowerCase().includes(targetSearchQuery.toLowerCase()) ||
                             (t.operationalDefinition || '').toLowerCase().includes(targetSearchQuery.toLowerCase());
       if (!matchesSearch) return false;
-      if (targetFilterStatus === 'teaching') return t.status === 'teaching';
-      if (targetFilterStatus === 'mastered') return t.status === 'mastered';
-      if (targetFilterStatus === 'review') return t.approvalStatus === 'needs_review' || t.approvalStatus === 'awaiting_approval';
-      if (targetFilterDiscipline !== 'all') return t.discipline === targetFilterDiscipline;
+      if (targetFilterStatus === 'teaching' && t.status === 'mastered') return false;
+      if (targetFilterStatus === 'mastered' && t.status !== 'mastered') return false;
+      if (targetFilterStatus === 'review' && t.approvalStatus !== 'needs_review' && t.approvalStatus !== 'awaiting_approval') return false;
+      if (targetFilterDiscipline !== 'all' && t.discipline !== targetFilterDiscipline) return false;
       return true;
     });
+
+    const disciplineBadges: Record<string, { bg: string; text: string; bar: string; label: string }> = {
+      speech: { bg: 'bg-violet-50 dark:bg-violet-950/60', text: 'text-violet-700 dark:text-violet-300', bar: 'from-violet-500 to-indigo-500', label: isAr ? 'النطق واللغة' : 'Speech (SLP)' },
+      ot: { bg: 'bg-teal-50 dark:bg-teal-950/60', text: 'text-teal-700 dark:text-teal-300', bar: 'from-teal-500 to-emerald-500', label: isAr ? 'العلاج الوظيفي' : 'Occupational Therapy' },
+      behavior: { bg: 'bg-indigo-50 dark:bg-indigo-950/60', text: 'text-[#4F46E5] dark:text-indigo-300', bar: 'from-indigo-500 to-blue-500', label: isAr ? 'السلوك (ABA)' : 'Behavior (ABA)' },
+      remedial: { bg: 'bg-amber-50 dark:bg-amber-950/60', text: 'text-amber-700 dark:text-amber-300', bar: 'from-amber-500 to-orange-500', label: isAr ? 'الدعم الأكاديمي' : 'Remedial / Academics' },
+      teacher: { bg: 'bg-emerald-50 dark:bg-emerald-950/60', text: 'text-emerald-700 dark:text-emerald-300', bar: 'from-emerald-500 to-teal-500', label: isAr ? 'دمج الفصل' : 'Classroom Inclusion' },
+    };
+
+    const presentDisciplines = Array.from(new Set(childTargets.map((t) => t.discipline))).filter((d) => disciplineBadges[d]);
+
+    const statusPills = [
+      { key: 'all', label: isAr ? `الكل (${childTargets.length})` : `All (${childTargets.length})` },
+      { key: 'teaching', label: isAr ? `قيد التدريب (${teachingCount})` : `In Teaching (${teachingCount})` },
+      ...(!isServerMode ? [{ key: 'review', label: isAr ? `بانتظار المراجعة (${childTargets.filter(t => t.approvalStatus === 'needs_review' || t.approvalStatus === 'awaiting_approval').length})` : `Pending Review (${childTargets.filter(t => t.approvalStatus === 'needs_review' || t.approvalStatus === 'awaiting_approval').length})` }] : []),
+      { key: 'mastered', label: isAr ? `متقنة (${masteredCount})` : `Mastered (${masteredCount})` },
+    ];
 
     return (
       <div className="space-y-4 pb-28 animate-in fade-in">
         {/* Top Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="font-heading text-2xl font-bold text-[#1F1B3A] dark:text-white mb-0.5">
+            <h2 className="font-heading text-[24px] sm:text-[26px] leading-tight font-extrabold text-[#17152B] dark:text-white tracking-tight">
               {isAr ? 'الأهداف والخطط الفردية' : 'Developmental Targets'}
             </h2>
-            <p className="text-xs text-[#6B6785] dark:text-[#A5A0C2]">
-              {isAr ? 'أهداف الخطة التربوية الفردية المقاسة إكلينيكياً في الجلسات' : 'Individualized Education Plan (IEP) goals measured in live sessions'}
+            <p className="text-xs sm:text-sm text-[#6B6785] dark:text-[#9D99B8] mt-1">
+              {isAr ? 'أهداف طفلك المعتمدة المقاسة في الجلسات العلاجية' : 'Supervisor-approved goals tracked across therapy sessions'}
             </p>
           </div>
 
-          <button
-            onClick={() => setShowWorkflowExplainer(!showWorkflowExplainer)}
-            className="p-2 rounded-xl bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center gap-1 shadow-xs"
-            title="How targets originate"
-          >
-            <Info className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Origin Info</span>
-          </button>
+          {!isServerMode && (
+            <button
+              onClick={() => setShowWorkflowExplainer(!showWorkflowExplainer)}
+              className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-[#4F46E5] dark:text-indigo-300 text-xs font-bold flex items-center gap-1 shrink-0"
+              title={isAr ? 'كيف تُبنى الأهداف' : 'How targets originate'}
+            >
+              <Info className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isAr ? 'عن الأهداف' : 'Origin Info'}</span>
+            </button>
+          )}
         </div>
 
-        {/* Origin & Workflow Notice Banner */}
-        <div className="p-3.5 rounded-2xl bg-[#EDE9FE]/50 dark:bg-[#252044] border border-[#7C3AED]/20 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#7C3AED] shrink-0" />
-            <span className="text-[#1F1B3A] dark:text-gray-200">
-              Each target originates from clinical evaluations, updated live during sessions, and requires 3 consecutive sessions to reach mastery.
-            </span>
+        {/* Clinical Summary Strip */}
+        {childTargets.length > 0 && (
+          <div className="grid grid-cols-3 gap-2 text-center">
+            {[
+              { n: teachingCount, l: isAr ? 'قيد التدريب' : 'In teaching', tone: 'text-[#4F46E5] dark:text-[#A5B4FC]' },
+              { n: nearCount, l: isAr ? 'قريبة من الإتقان' : 'Near mastery', tone: 'text-amber-600 dark:text-amber-300' },
+              { n: masteredCount, l: isAr ? 'تم إتقانها' : 'Mastered', tone: 'text-emerald-600 dark:text-emerald-300' },
+            ].map((s) => (
+              <div key={s.l} className="rounded-2xl bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] p-3 shadow-card">
+                <span className={`font-heading font-extrabold text-xl tabular-nums block ${s.tone}`}>{s.n}</span>
+                <span className="text-[10.5px] font-semibold text-[#6B6785] dark:text-[#9D99B8] mt-0.5 block">{s.l}</span>
+              </div>
+            ))}
           </div>
+        )}
+
+        {/* Clinical Verification Notice */}
+        <div className="px-3.5 py-2.5 rounded-2xl bg-[#EEF2FF]/70 dark:bg-[#231F45] border border-[#D8E0FF] dark:border-[#342F63] text-xs flex items-center gap-2.5">
+          <Sparkles className="w-4 h-4 text-[#4F46E5] dark:text-[#A5B4FC] shrink-0" />
+          <span className="text-[#2D2A4A] dark:text-indigo-100 leading-snug">
+            {isAr
+              ? 'يُعتمد كل هدف من المشرف الإكلينيكي، وتُحدَّث نتائجه تلقائياً مع كل جلسة محفوظة.'
+              : 'Every goal is approved by the clinical supervisor and updates automatically with each saved session.'}
+          </span>
         </div>
 
         {/* Search Bar */}
         <div className="relative">
-          <Search className="w-4 h-4 text-[#6B6785] absolute left-3.5 rtl:left-auto rtl:right-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#7C7896] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={targetSearchQuery}
             onChange={(e) => setTargetSearchQuery(e.target.value)}
-            placeholder="Search targets by skill or domain..."
-            className="w-full py-2.5 pl-10 pr-4 rtl:pl-4 rtl:pr-10 rounded-2xl bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] text-xs sm:text-sm text-[#1F1B3A] dark:text-white placeholder-[#6B6785] outline-hidden shadow-xs"
+            placeholder={isAr ? 'ابحث في الأهداف أو المجالات...' : 'Search targets by skill or domain...'}
+            className="w-full py-2.5 ps-10 pe-4 rounded-2xl bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] text-[13.5px] text-[#17152B] dark:text-white placeholder-[#7C7896] outline-none focus:border-[#4F46E5]/50 shadow-xs transition"
           />
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 text-xs">
-          {[
-            { key: 'all', label: `All (${childTargets.length})` },
-            { key: 'teaching', label: `In Teaching (${childTargets.filter(t => t.status === 'teaching').length})` },
-            { key: 'review', label: `Pending Review (${childTargets.filter(t => t.approvalStatus === 'needs_review' || t.approvalStatus === 'awaiting_approval').length})` },
-            { key: 'mastered', label: `Mastered (${childTargets.filter(t => t.status === 'mastered').length})` },
-          ].map((pill) => (
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
+          {statusPills.map((pill) => (
             <button
               key={pill.key}
               onClick={() => setTargetFilterStatus(pill.key as any)}
-              className={`px-3 py-1.5 rounded-full font-semibold transition shrink-0 border ${
+              className={`px-3.5 py-1.5 rounded-full font-semibold transition shrink-0 border ${
                 targetFilterStatus === pill.key
                   ? 'bg-[#4F46E5] text-white border-[#4F46E5] shadow-xs'
-                  : 'bg-white dark:bg-[#1F1B3A] border-[#E8E2D9] dark:border-[#38325E] text-[#6B6785]'
+                  : 'bg-white dark:bg-[#1B1833] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#A9A5C7]'
               }`}
             >
               {pill.label}
@@ -1025,119 +1052,165 @@ export const ParentPortal: React.FC = () => {
           ))}
         </div>
 
+        {/* Discipline Filter Chips */}
+        {(presentDisciplines.length > 1 || targetFilterDiscipline !== 'all') && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-[11.5px]">
+            <button
+              type="button"
+              onClick={() => setTargetFilterDiscipline('all')}
+              className={`px-3 py-1 rounded-full font-semibold shrink-0 transition ${targetFilterDiscipline === 'all' ? 'bg-[#17152B] text-white dark:bg-white dark:text-[#17152B]' : 'bg-[#F4F1EA] dark:bg-[#231F3D] text-[#5C5975] dark:text-[#A9A5C7]'}`}
+            >
+              {isAr ? 'كل التخصصات' : 'All specialties'}
+            </button>
+            {Array.from(new Set([...presentDisciplines, ...(targetFilterDiscipline !== 'all' && disciplineBadges[targetFilterDiscipline] ? [targetFilterDiscipline] : [])])).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setTargetFilterDiscipline(targetFilterDiscipline === d ? 'all' : d)}
+                className={`px-3 py-1 rounded-full font-semibold shrink-0 inline-flex items-center gap-1 transition ${targetFilterDiscipline === d ? 'bg-[#17152B] text-white dark:bg-white dark:text-[#17152B]' : 'bg-[#F4F1EA] dark:bg-[#231F3D] text-[#5C5975] dark:text-[#A9A5C7]'}`}
+              >
+                <span>{disciplineBadges[d].label}</span>
+                {targetFilterDiscipline === d && <X className="w-3 h-3" />}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Targets List */}
         <div className="space-y-3.5">
           {filtered.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[#6B6785] bg-white dark:bg-[#1F1B3A] rounded-2xl border border-[#E8E2D9] dark:border-[#38325E]">
-              No targets matching your search query.
+            <div className="p-8 text-center space-y-2 bg-white dark:bg-[#1B1833] rounded-[22px] border border-[#EAE5DC] dark:border-[#2E294D] shadow-card">
+              <div className="w-11 h-11 mx-auto rounded-2xl bg-[#EEF2FF] dark:bg-[#272252] text-[#4F46E5] dark:text-[#A5B4FC] flex items-center justify-center">
+                <TargetIcon className="w-5 h-5" />
+              </div>
+              <p className="font-heading font-bold text-sm text-[#17152B] dark:text-white">
+                {childTargets.length === 0 ? (isAr ? 'لا توجد أهداف معتمدة بعد' : 'No approved goals yet') : (isAr ? 'لا توجد نتائج مطابقة' : 'No matching targets')}
+              </p>
+              <p className="text-xs text-[#6B6785] dark:text-[#9D99B8] max-w-xs mx-auto">
+                {childTargets.length === 0
+                  ? (isAr ? 'تظهر الأهداف هنا فور اعتمادها من المشرف الإكلينيكي.' : 'Goals appear here once approved by the clinical supervisor.')
+                  : (isAr ? 'جرّب تغيير كلمات البحث أو التصفية.' : 'Try clearing your search or switching filters.')}
+              </p>
             </div>
           ) : (
             filtered.map((tgt) => {
-              const baseline = tgt.baseline || 20;
+              const baselineText = tgt.baseline != null ? `${tgt.baseline}%` : (isServerMode ? '—' : '20%');
               const isMastered = tgt.status === 'mastered';
               const isNear = tgt.currentPerformance >= tgt.criterionThreshold - 5 && !isMastered;
-
-              const disciplineBadges: Record<string, { bg: string; text: string; label: string }> = {
-                speech: { bg: 'bg-[#EDE9FE] dark:bg-purple-950', text: 'text-[#7C3AED] dark:text-purple-300', label: 'Speech (SLP)' },
-                ot: { bg: 'bg-[#D1FAE5] dark:bg-emerald-950', text: 'text-[#10B981] dark:text-emerald-300', label: 'Occupational Therapy' },
-                behavior: { bg: 'bg-[#E0E7FF] dark:bg-indigo-950', text: 'text-[#4F46E5] dark:text-indigo-300', label: 'Behavior (ABA)' },
-                remedial: { bg: 'bg-[#FEF3C7] dark:bg-amber-950', text: 'text-[#D97706] dark:text-amber-300', label: 'Remedial / Academics' },
-                teacher: { bg: 'bg-emerald-50 dark:bg-emerald-950', text: 'text-emerald-700 dark:text-emerald-300', label: 'Classroom Inclusion' },
-              };
-
               const badge = disciplineBadges[tgt.discipline] || disciplineBadges.speech;
 
               return (
                 <div
                   key={tgt.id}
-                  className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] shadow-card space-y-3 hover:border-[#4F46E5]/60 transition"
+                  className="p-4 sm:p-5 rounded-[22px] bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] shadow-card space-y-3.5 hover:border-[#4F46E5]/50 transition"
                 >
-                  {/* Card Header: Discipline, Status & Origin */}
+                  {/* Card Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${badge.bg} ${badge.text}`}>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${badge.bg} ${badge.text}`}>
                         {badge.label}
                       </span>
                       {tgt.therapistName && (
-                        <span className="text-[11px] text-[#6B6785] dark:text-gray-400">
-                          • {tgt.therapistName}
+                        <span className="text-[11px] font-medium text-[#6B6785] dark:text-[#9D99B8]">
+                          · {tgt.therapistName}
                         </span>
                       )}
                     </div>
 
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
                       isMastered
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/50'
                         : isNear
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        : 'bg-indigo-50 text-[#4F46E5] dark:bg-indigo-950 dark:text-indigo-300'
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/50'
+                        : 'bg-[#EEF2FF] text-[#4338CA] border border-[#D8E0FF] dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/50'
                     }`}>
-                      {isMastered ? 'Mastered ✓' : isNear ? 'Mastery Near 🔥' : 'In Teaching'}
+                      {isMastered
+                        ? (isAr ? 'تم الإتقان ✓' : 'Mastered ✓')
+                        : isNear
+                        ? (isAr ? 'قريب من الإتقان' : 'Near Mastery')
+                        : (isAr ? 'قيد التدريب' : 'In Teaching')}
                     </span>
                   </div>
 
                   {/* Target Title & Origin */}
                   <div>
-                    <h3 className="font-heading font-bold text-sm sm:text-base text-[#1F1B3A] dark:text-white leading-snug">
+                    <h3 className="font-heading font-bold text-[15px] sm:text-base text-[#17152B] dark:text-white leading-snug" dir="auto">
                       {tgt.name}
                     </h3>
-                    <p className="text-[11px] text-[#6B6785] dark:text-gray-400 mt-0.5">
-                      {tgt.origin || 'Established in Annual Multidisciplinary IEP Review'}
-                    </p>
+                    {(tgt.origin || tgt.domain) && (
+                      <p className="text-[11.5px] text-[#6B6785] dark:text-[#9D99B8] mt-0.5" dir="auto">
+                        {tgt.origin || tgt.domain}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Visual Progression: Baseline ➔ Current ➔ Criterion */}
-                  <div className="p-3 rounded-xl bg-[#FAF6F0] dark:bg-[#252044] space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-[#6B6785] dark:text-gray-300 font-semibold text-[11px]">
-                      <span>Baseline: {baseline}%</span>
-                      <span className="font-bold text-[#1F1B3A] dark:text-white text-xs">Current: {tgt.currentPerformance}%</span>
-                      <span className="text-emerald-700 dark:text-emerald-400">Goal: {tgt.criterionThreshold}%</span>
-                    </div>
-
-                    {/* Multi-step progress bar */}
-                    <div className="h-2.5 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden flex">
-                      <div
-                        className="h-full bg-gradient-to-r from-indigo-500 to-teal-500 rounded-full transition-all duration-500"
-                        style={{ width: `${Math.min(100, tgt.currentPerformance)}%` }}
-                      ></div>
-                    </div>
-
-                    {/* Rolling 3 Sessions Dots */}
-                    <div className="flex items-center justify-between pt-1 text-[11px]">
-                      <span className="text-[#6B6785] dark:text-gray-400">
-                        Rolling 3 sessions:
+                  {/* Visual Progression Meter: Baseline -> Current -> Criterion */}
+                  <div className="p-3.5 rounded-2xl bg-[#FAF8F5] dark:bg-[#231F3D] border border-[#EFECE5] dark:border-[#302B50] space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px] tabular-nums">
+                      <span className="text-[#6B6785] dark:text-[#9D99B8] font-medium">
+                        {isAr ? 'الأساس' : 'Baseline'} <strong className="text-[#17152B] dark:text-white">{baselineText}</strong>
                       </span>
-                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold">
-                        {tgt.lastThreeSessions.map((score, idx) => (
-                          <span
-                            key={idx}
-                            className={`px-1.5 py-0.5 rounded-md ${
-                              score >= tgt.criterionThreshold
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
-                            }`}
-                          >
-                            {score}%
-                          </span>
-                        ))}
-                      </div>
+                      <span className="font-extrabold text-[#4F46E5] dark:text-[#A5B4FC] text-[13px]">
+                        {tgt.currentPerformance}%
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
+                        {isAr ? 'المعيار' : 'Goal'} {tgt.criterionThreshold}%
+                      </span>
                     </div>
+
+                    <div className="relative h-2.5 w-full bg-[#E8E2D9] dark:bg-[#332E56] rounded-full overflow-hidden">
+                      <div
+                        className={`h-full bg-gradient-to-r ${badge.bar} rounded-full transition-all duration-500`}
+                        style={{ width: `${Math.min(100, tgt.currentPerformance)}%` }}
+                      />
+                      {tgt.criterionThreshold > 0 && tgt.criterionThreshold < 100 && (
+                        <span
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#17152B]/40 dark:bg-white/60"
+                          style={{ insetInlineStart: `${tgt.criterionThreshold}%` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+
+                    {tgt.lastThreeSessions.length > 0 && (
+                      <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                        <span className="text-[#6B6785] dark:text-[#9D99B8] font-medium">
+                          {isAr ? 'آخر الجلسات:' : 'Recent sessions:'}
+                        </span>
+                        <div className="flex items-center gap-1.5 tabular-nums font-bold">
+                          {tgt.lastThreeSessions.map((score, idx) => (
+                            <span
+                              key={idx}
+                              className={`px-2 py-0.5 rounded-md text-[10.5px] ${
+                                score >= tgt.criterionThreshold
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/50'
+                                  : 'bg-white dark:bg-[#1B1833] border border-[#E5E0D8] dark:border-[#342F58] text-[#5C5975] dark:text-[#B9B5D6]'
+                              }`}
+                            >
+                              {score}%
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Next Step / Clinical Recommendation */}
-                  <div className="text-xs text-[#6B6785] dark:text-gray-300 flex items-start gap-1.5 italic">
-                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                    <span>{tgt.suggestedAction}</span>
-                  </div>
+                  {/* Clinical Recommendation */}
+                  {tgt.suggestedAction && (
+                    <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/60 dark:border-amber-900/40 text-xs text-[#5C4918] dark:text-amber-200 flex items-start gap-2">
+                      <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                      <span dir="auto" className="leading-relaxed">{tgt.suggestedAction}</span>
+                    </div>
+                  )}
 
-                  {/* Action Buttons: Inspect & Log Home Practice */}
-                  <div className="pt-1 flex items-center gap-2">
+                  {/* Action Buttons */}
+                  <div className="pt-0.5 flex items-center gap-2">
                     <button
                       onClick={() => setSelectedTargetForDetail(tgt)}
-                      className="flex-1 py-2 px-3 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition"
+                      className="flex-1 py-2.5 px-3.5 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition"
                     >
                       <Info className="w-3.5 h-3.5" />
-                      <span>Inspect Target & History</span>
+                      <span>{isAr ? 'تفاصيل الهدف وسجل الجلسات' : 'Inspect Target & History'}</span>
                     </button>
 
                     {!isServerMode && <button
@@ -1145,11 +1218,11 @@ export const ParentPortal: React.FC = () => {
                         setSelectedTargetForDetail(tgt);
                         setShowAddTargetHomePractice(true);
                       }}
-                      className="py-2 px-3 rounded-xl border border-[#0D9488] text-[#0D9488] dark:text-teal-400 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950 flex items-center gap-1 transition"
-                      title="Log home practice for this goal"
+                      className="py-2.5 px-3 rounded-xl border border-[#0D9488] text-[#0D9488] dark:text-teal-400 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950 flex items-center gap-1 transition"
+                      title={isAr ? 'سجّل تدريب المنزل لهذا الهدف' : 'Log home practice for this goal'}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Log Home Trial</span>
+                      <span>{isAr ? 'تدريب منزلي' : 'Log Trial'}</span>
                     </button>}
                   </div>
                 </div>
@@ -1696,115 +1769,108 @@ export const ParentPortal: React.FC = () => {
   /* TAB 5: MESSAGES (Exact match to Screenshot 3)       */
   /* ---------------------------------------------------- */
   const renderMessagesTab = () => {
-    // No conversation chosen: the chat list, like WhatsApp's.
-    if (!activeContact) {
-      const pill = (id: typeof chatCategoryFilter, label: string, n?: number) => (
-        <button
-          key={id}
-          onClick={() => setChatCategoryFilter(id)}
-          className={`px-3.5 py-1.5 rounded-full text-[13px] font-medium flex items-center gap-1.5 shrink-0 transition ${chatCategoryFilter === id ? 'bg-[#D9FDD3] dark:bg-[#103529] text-[#0B6B53] dark:text-[#06CF9C]' : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#8696A0]'}`}
-        >
-          <span>{label}</span>
-          {n !== undefined && n > 0 && <span className="text-[11px] opacity-80">{n}</span>}
-        </button>
-      );
-      return (
-        <div className="space-y-3 pb-28 md:pb-12 animate-in fade-in" data-testid="chat-list">
-          <div className="flex items-end justify-between">
-            <div>
-              <h1 className="font-heading text-[28px] font-bold text-[#111B21] dark:text-[#E9EDEF] leading-tight">{isAr ? 'المحادثات' : 'Chats'}</h1>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">{activeChild.name} · {isAr ? 'فريق الرعاية' : 'care team'} · {contacts.length}</p>
-            </div>
-          </div>
+    // Phone: the chat list, then one chat. Wider screen: the list beside the open chat, like WhatsApp on a computer.
+    const shown = (c: (typeof contacts)[number]) => c.messages.filter((m) => m.audience !== 'staff' && (!m.childId || m.childId === activeChild.id));
+    const q = searchQuery.trim().toLowerCase();
+    const items: ChatListItem[] = byLatest(
+      contacts
+        .filter((c) => {
+          if (chatCategoryFilter === 'therapists' && c.category !== 'therapists') return false;
+          if (chatCategoryFilter === 'school' && c.category !== 'school') return false;
+          if (chatCategoryFilter === 'unread' && !(c.unreadCount || 0)) return false;
+          if (!q) return true;
+          return `${c.name} ${c.roleTitle}`.toLowerCase().includes(q) || shown(c).some((m) => !m.unsent && `${m.contentEn} ${m.contentAr} ${m.attachment?.name ?? ''}`.toLowerCase().includes(q));
+        })
+        .map((c) => {
+          const vis = shown(c);
+          const last = vis[vis.length - 1];
+          return {
+            id: c.id,
+            name: c.name,
+            subtitle: c.roleTitle,
+            avatar: <Avatar initial={c.avatarInitial} bg={c.avatarBg} text={c.avatarTextColor} size={44} online={!isServerMode && c.online} />,
+            last,
+            lastMine: !!last?.isParent,
+            lastRead: !!last?.isParent && !(c.unreadStaff || 0),
+            emptyPreview: c.messages.length ? c.lastMessage : (isAr ? 'اضغط لبدء المحادثة' : 'Tap to start chatting'),
+            unread: c.unreadCount || 0,
+          };
+        })
+    );
+    const totalUnread = contacts.reduce((a, c) => a + (c.unreadCount || 0), 0);
+    const list = (
+      <ChatListPanel
+        title={isAr ? 'المحادثات' : 'Chats'}
+        caption={`${activeChild.name} · ${isAr ? 'فريق الرعاية' : 'care team'} · ${contacts.length}`}
+        items={items}
+        activeId={activeContactId}
+        onOpen={(id) => setActiveContactId(id)}
+        isAr={isAr}
+        query={searchQuery}
+        onQuery={setSearchQuery}
+        searchLabel={isAr ? 'ابحث في المحادثات والرسائل' : 'Search chats or messages'}
+        filters={[
+          { id: 'all', label: isAr ? 'الكل' : 'All' },
+          { id: 'unread', label: isAr ? 'غير مقروءة' : 'Unread', count: totalUnread },
+          { id: 'therapists', label: isAr ? 'المعالجون' : 'Therapists' },
+          { id: 'school', label: isAr ? 'المدرسة' : 'School' },
+        ]}
+        filter={chatCategoryFilter}
+        onFilter={(id) => setChatCategoryFilter(id as typeof chatCategoryFilter)}
+        emptyText={q ? (isAr ? 'لا توجد نتائج.' : 'No chats or messages match.') : chatCategoryFilter === 'unread' ? (isAr ? 'لا توجد رسائل غير مقروءة. 🎉' : 'You are all caught up. 🎉') : (isAr ? 'لا توجد محادثات.' : 'No chats yet.')}
+      />
+    );
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#667781] absolute start-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label={isAr ? 'ابحث في المحادثات' : 'Search chats'}
-              placeholder={isAr ? 'ابحث أو ابدأ محادثة' : 'Search chats or messages'}
-              className="w-full py-2.5 ps-11 pe-4 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder-[#667781] outline-hidden"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            {pill('all', isAr ? 'الكل' : 'All')}
-            {pill('therapists', isAr ? 'المعالجون' : 'Therapists')}
-            {pill('school', isAr ? 'المدرسة' : 'School')}
-            {pill('unread', isAr ? 'غير مقروءة' : 'Unread', contacts.reduce((a, c) => a + (c.unreadCount || 0), 0))}
-          </div>
-
-          <div className="bg-white dark:bg-[#111B21] rounded-2xl border border-[#E9EDEF] dark:border-[#222D34] overflow-hidden">
-            {filteredContacts.length === 0 && <p className="text-sm text-[#667781] text-center py-8">{isAr ? 'لا توجد محادثات.' : 'No chats found.'}</p>}
-            {filteredContacts.map((contact) => {
-              const visible = contact.messages.filter((m) => m.audience !== 'staff' && (!m.childId || m.childId === activeChild.id));
-              const last = visible[visible.length - 1];
-              return (
-                <ChatListRow
-                  key={contact.id}
-                  avatar={<Avatar initial={contact.avatarInitial} bg={contact.avatarBg} text={contact.avatarTextColor} size={50} online={contact.online} />}
-                  name={contact.name}
-                  role={contact.roleTitle}
-                  time={contact.timestamp}
-                  preview={last ? messagePreview(last, isAr) : contact.lastMessage}
-                  unread={contact.unreadCount || 0}
-                  mineLast={!!last?.isParent}
-                  onClick={() => { setActiveContactId(contact.id); markContactRead(contact.id); }}
-                />
-              );
-            })}
-          </div>
-        </div>
-      );
-    }
-
-    // One conversation: green bar, wallpaper with bubbles, rounded input.
-    const visibleMsgs = activeContact.messages.filter((m) => m.audience !== 'staff' && (!m.childId || m.childId === activeChild.id));
-    const iconBtn = 'w-9 h-9 rounded-full hover:bg-white/10 active:scale-95 flex items-center justify-center transition';
-    return (
-      <div className="flex flex-col h-[calc(var(--app-h)-192px)] mb-[84px] md:mb-4 md:h-[calc(var(--app-h)-180px)] animate-in fade-in" data-testid="chat-view">
-        <div className="flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden border border-[#E9EDEF] dark:border-[#222D34] shadow-card">
-          <ChatHeader
-            onBack={() => setActiveContactId(null)}
-            backLabel={isAr ? 'المحادثات' : 'Back to chats'}
-            avatar={<Avatar initial={activeContact.avatarInitial} bg={activeContact.avatarBg} text={activeContact.avatarTextColor} size={40} online={activeContact.online} />}
-            title={activeContact.name}
-            subtitle={isServerMode ? activeContact.roleTitle : `${activeContact.online ? (isAr ? 'متصل الآن' : 'online') : (isAr ? 'آخر ظهور أمس' : 'last seen yesterday')} · ${activeContact.roleTitle}`}
+    const iconBtn = 'w-8 h-8 sm:w-9 sm:h-9 rounded-full text-[#5C5975] dark:text-[#B9B5D6] hover:bg-[#F4F1EA] dark:hover:bg-white/10 active:scale-95 flex items-center justify-center transition';
+    if (activeContactId !== unreadAtOpen.current.id) unreadAtOpen.current = { id: activeContactId ?? null, n: activeContact?.unreadCount || 0 };
+    const chat = activeContact && (
+      <ChatRoom
+        onBack={() => setActiveContactId(null)}
+        backLabel={isAr ? 'المحادثات' : 'Back to chats'}
+        avatar={<Avatar initial={activeContact.avatarInitial} bg={activeContact.avatarBg} text={activeContact.avatarTextColor} size={36} online={!isServerMode && activeContact.online} />}
+        title={activeContact.name}
+        subtitle={isServerMode ? activeContact.roleTitle : `${activeContact.online ? (isAr ? 'متصل الآن' : 'online') : (isAr ? 'آخر ظهور أمس' : 'last seen yesterday')} · ${activeContact.roleTitle}`}
             actions={
               <>
                 <button
                   onClick={() => {
-                    const discMap: Record<string, string> = { 'contact-slp': 'speech', 'contact-ot': 'ot', 'contact-bcba': 'behavior', 'contact-teacher': 'teacher' };
+                    const discMap: Record<string, string> = { 'contact-slp': 'speech', 'contact-ot': 'ot', 'contact-bcba': 'behavior', 'contact-teacher': 'teacher', 'contact-remedial': 'remedial' };
                     setTargetFilterDiscipline(discMap[activeContact.id] || 'all');
                     setActiveTab('Targets');
                   }}
                   className={iconBtn}
                   aria-label={isAr ? 'أهداف هذا المختص' : "This specialist's goals"}
                   title={isAr ? 'أهداف هذا المختص' : "This specialist's goals"}
-                ><TargetIcon className="w-5 h-5" /></button>
-                {!isServerMode && <button onClick={() => { setBookSpecialist(activeContact.name); setShowBookSessionModal(true); }} className={iconBtn} aria-label={isAr ? 'حجز جلسة' : 'Book a session'} title={isAr ? 'حجز جلسة' : 'Book a session'}><Calendar className="w-5 h-5" /></button>}
+                ><TargetIcon className="w-4.5 h-4.5" /></button>
+                {!isServerMode && <button onClick={() => { setBookSpecialist(activeContact.name); setShowBookSessionModal(true); }} className={iconBtn} aria-label={isAr ? 'حجز جلسة' : 'Book a session'} title={isAr ? 'حجز جلسة' : 'Book a session'}><Calendar className="w-4.5 h-4.5" /></button>}
               </>
             }
-          />
-          <ChatThread
-            messages={visibleMsgs}
-            isMine={(m) => m.isParent}
-            unreadByOther={activeContact.unreadStaff || 0}
-            isAr={isAr}
-            showNames
-            emptyText={isAr ? 'لا توجد رسائل بعد. اكتب رسالتك الأولى.' : 'No messages yet. Write your first message.'}
-            notice={isAr ? 'الرسائل هنا مشتركة فقط مع فريق رعاية طفلك.' : 'Messages here are shared only with your child’s care team.'}
-          />
-          <ChatComposer
-            isAr={isAr}
-            label={isAr ? 'رسالة إلى المختص' : 'Message to specialist'}
-            placeholder={isAr ? 'اكتب رسالة' : 'Type a message'}
-            notify={showNotification}
-            onSend={(text, attachment) => sendContactMessage(activeContact.id, text, undefined, attachment)}
-          />
-        </div>
+            messages={shown(activeContact)}
+        isMine={(m) => m.isParent}
+        unreadByOther={activeContact.unreadStaff || 0}
+        unreadOnOpen={unreadAtOpen.current.n}
+        isAr={isAr}
+        showNames
+        emptyText={isAr ? `ابدأ المحادثة مع ${activeContact.name}. يمكنك إرسال رسالة أو صورة أو مستند أو رسالة صوتية.` : `Start a chat with ${activeContact.name}. Send a message, a photo, a document or a voice note.`}
+        starters={isAr ? ['مرحباً 👋', 'كيف كانت جلسة اليوم؟', 'ماذا نتدرّب عليه في المنزل؟'] : ['Hello 👋', 'How did today’s session go?', 'What can we practise at home?']}
+        notice={isAr ? 'الرسائل هنا مشتركة فقط مع فريق رعاية طفلك.' : 'Messages here are shared only with your child’s care team.'}
+        composerLabel={isAr ? 'رسالة إلى المختص' : 'Message to specialist'}
+        placeholder={isAr ? 'اكتب رسالة' : 'Type a message'}
+        notify={showNotification}
+        childId={activeChild.id}
+        contactId={activeContact.id}
+        onSend={(text, attachment, replyTo) => sendContactMessage(activeContact.id, text, undefined, attachment, undefined, replyTo)}
+      />
+    );
+    return (
+      <div className={`animate-in fade-in ${activeContact ? 'pb-[92px] md:pb-4' : 'pb-28 md:pb-4'}`}>
+        <ChatLayout
+          list={list}
+          chat={chat || null}
+          phoneHeight="h-[calc(var(--app-h)-158px)]"
+          wideHeight="md:h-[calc(var(--app-h)-148px)]"
+          placeholder={<ChatPlaceholder isAr={isAr} text={isAr ? 'اختر أحد أفراد فريق رعاية طفلك لإرسال رسالة أو صورة أو مستند أو رسالة صوتية.' : 'Pick someone from your child’s care team to send a message, a photo, a document or a voice note.'} />}
+        />
       </div>
     );
   };
@@ -1918,184 +1984,217 @@ export const ParentPortal: React.FC = () => {
       )}
 
       {/* MODAL 4: TARGET CLINICAL INSPECTOR & SESSION TIMELINE */}
-      {selectedTargetForDetail && !showAddTargetHomePractice && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-float animate-in fade-in zoom-in-95">
-            {/* Header */}
-            <div className="p-4 sm:p-5 border-b border-[#E8E2D9] dark:border-[#2F2952] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950 flex items-center justify-center text-[#4F46E5] shrink-0 font-bold">
-                  🎯
+      {selectedTargetForDetail && !showAddTargetHomePractice && (() => {
+        const realGoalSessions = savedSessions
+          .filter((s) => s.targetId === selectedTargetForDetail.id)
+          .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+        const historyRows = isServerMode
+          ? realGoalSessions.map((s) => ({
+              id: s.id,
+              date: new Date(s.savedAt).toLocaleDateString(isAr ? 'ar' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+              therapistName: s.therapistName,
+              scorePercent: s.summary.percentIndependent ?? s.summary.percentageCorrect ?? s.summary.accuracyPercent ?? selectedTargetForDetail.currentPerformance,
+              notes: '',
+              trialsRecorded: s.summary.scoredTrials ? (isAr ? `${s.summary.scoredTrials} محاولات` : `${s.summary.scoredTrials} trials`) : '',
+              source: isAr ? 'جلسة مسجلة' : 'Recorded Session',
+            }))
+          : (selectedTargetForDetail.contributingSessions || [
+              { id: 'cs-1', date: 'Oct 10, 2026', therapistName: selectedTargetForDetail.therapistName || 'Therapist', scorePercent: selectedTargetForDetail.currentPerformance, notes: 'Targeted trial cycles with prompt fading.', trialsRecorded: '10 trials recorded', source: 'Clinic Session' }
+            ]);
+        const targetThread = OWN_THREAD[selectedTargetForDetail.discipline] || 'contact-circle';
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-float animate-in fade-in zoom-in-95">
+              {/* Header */}
+              <div className="p-4 sm:p-5 border-b border-[#E8E2D9] dark:border-[#2F2952] flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950 flex items-center justify-center text-[#4F46E5] shrink-0 font-bold">
+                    🎯
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400">
+                      {isAr ? 'تفاصيل الهدف العلاجي' : 'Clinical Goal Inspector'}
+                    </span>
+                    <h3 className="font-heading font-bold text-sm sm:text-base text-[#1F1B3A] dark:text-white leading-tight" dir="auto">
+                      {selectedTargetForDetail.name}
+                    </h3>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] dark:text-indigo-400">
-                    Clinical Goal Inspector
-                  </span>
-                  <h3 className="font-heading font-bold text-sm sm:text-base text-[#1F1B3A] dark:text-white leading-tight">
-                    {selectedTargetForDetail.name}
-                  </h3>
-                </div>
+
+                <button
+                  onClick={() => setSelectedTargetForDetail(null)}
+                  className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <button
-                onClick={() => setSelectedTargetForDetail(null)}
-                className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-              {/* Origin & Lead Specialist Banner */}
-              <div className="p-3.5 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#1F1B3A] dark:text-white flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Goal Origin & Clinical Lead</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#1F1B3A] text-[#4F46E5] border border-indigo-200 dark:border-indigo-800">
-                    {selectedTargetForDetail.discipline.toUpperCase()}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#6B6785] dark:text-gray-300">
-                  {selectedTargetForDetail.origin || 'Established in Annual Multidisciplinary IEP Review'}
-                </p>
-                <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  Lead Specialist: {selectedTargetForDetail.therapistName || 'Clinical Lead'}
-                </p>
-              </div>
-
-              {/* Baseline vs Current vs Mastery Gauge */}
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-2.5 shadow-xs">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-[#6B6785] dark:text-gray-300">
-                  <span>Baseline: {selectedTargetForDetail.baseline || 20}%</span>
-                  <span className="font-bold text-sm text-[#1F1B3A] dark:text-white">Current: {selectedTargetForDetail.currentPerformance}%</span>
-                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">Goal: {selectedTargetForDetail.criterionThreshold}%</span>
+              {/* Modal Body */}
+              <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+                {/* Origin & Lead Specialist Banner */}
+                <div className="p-3.5 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#1F1B3A] dark:text-white flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{isAr ? 'المجال والأخصائي المسؤول' : 'Goal Domain & Specialist'}</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-[#1F1B3A] text-[#4F46E5] border border-indigo-200 dark:border-indigo-800">
+                      {selectedTargetForDetail.discipline.toUpperCase()}
+                    </span>
+                  </div>
+                  {(selectedTargetForDetail.origin || selectedTargetForDetail.domain) && (
+                    <p className="text-[11px] text-[#6B6785] dark:text-gray-300" dir="auto">
+                      {selectedTargetForDetail.origin || selectedTargetForDetail.domain}
+                    </p>
+                  )}
+                  {selectedTargetForDetail.therapistName && (
+                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {isAr ? 'الأخصائي:' : 'Lead Specialist:'} {selectedTargetForDetail.therapistName}
+                    </p>
+                  )}
                 </div>
 
-                <div className="h-3 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden flex">
-                  <div
-                    className="h-full bg-gradient-to-r from-indigo-500 via-teal-500 to-emerald-500 rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min(100, selectedTargetForDetail.currentPerformance)}%` }}
-                  ></div>
-                </div>
+                {/* Baseline vs Current vs Mastery Gauge */}
+                <div className="p-4 rounded-2xl bg-white dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-2.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#6B6785] dark:text-gray-300">
+                    <span>{isAr ? 'خط الأساس:' : 'Baseline:'} {selectedTargetForDetail.baseline != null ? `${selectedTargetForDetail.baseline}%` : (isServerMode ? '—' : '20%')}</span>
+                    <span className="font-bold text-sm text-[#1F1B3A] dark:text-white">{isAr ? 'الحالي:' : 'Current:'} {selectedTargetForDetail.currentPerformance}%</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold">{isAr ? 'المعيار:' : 'Goal:'} {selectedTargetForDetail.criterionThreshold}%</span>
+                  </div>
 
-                <div className="flex items-center justify-between text-[10px] text-[#6B6785] dark:text-gray-400 pt-0.5">
-                  <span>Mastery Criterion: {selectedTargetForDetail.masteryCriterion}</span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {selectedTargetForDetail.status === 'mastered' ? 'Mastered ✓' : 'In Teaching'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Rolling 3 Sessions History */}
-              <div className="p-3.5 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-2">
-                <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400">
-                  Rolling 3-Session Mastery Tracker
-                </h5>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  {selectedTargetForDetail.lastThreeSessions.map((score, idx) => (
+                  <div className="h-3 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden flex">
                     <div
-                      key={idx}
-                      className={`p-2.5 rounded-xl border ${
-                        score >= selectedTargetForDetail.criterionThreshold
-                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-white dark:bg-[#1F1B3A] border-[#E8E2D9] dark:border-gray-700 text-[#1F1B3A] dark:text-gray-300'
-                      }`}
-                    >
-                      <span className="text-[10px] block font-semibold text-[#6B6785]">Session {idx + 1}</span>
-                      <span className="font-mono font-bold text-sm">{score}%</span>
-                      <span className="text-[9px] block font-medium mt-0.5">
-                        {score >= selectedTargetForDetail.criterionThreshold ? 'Passed ✓' : 'Developing'}
-                      </span>
+                      className="h-full bg-gradient-to-r from-indigo-500 via-teal-500 to-emerald-500 rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(100, selectedTargetForDetail.currentPerformance)}%` }}
+                    ></div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-[#6B6785] dark:text-gray-400 pt-0.5">
+                    <span>{isAr ? 'معيار الإتقان:' : 'Mastery Criterion:'} {selectedTargetForDetail.masteryCriterion}</span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      {selectedTargetForDetail.status === 'mastered' ? (isAr ? 'تم الإتقان ✓' : 'Mastered ✓') : (isAr ? 'قيد التدريب' : 'In Teaching')}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Rolling 3 Sessions History */}
+                {selectedTargetForDetail.lastThreeSessions.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-2">
+                    <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400">
+                      {isAr ? 'متابعة آخر ٣ جلسات' : 'Rolling 3-Session Mastery Tracker'}
+                    </h5>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      {selectedTargetForDetail.lastThreeSessions.map((score, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-xl border ${
+                            score >= selectedTargetForDetail.criterionThreshold
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-white dark:bg-[#1F1B3A] border-[#E8E2D9] dark:border-gray-700 text-[#1F1B3A] dark:text-gray-300'
+                          }`}
+                        >
+                          <span className="text-[10px] block font-semibold text-[#6B6785]">{isAr ? `جلسة ${idx + 1}` : `Session ${idx + 1}`}</span>
+                          <span className="font-mono font-bold text-sm">{score}%</span>
+                          <span className="text-[9px] block font-medium mt-0.5">
+                            {score >= selectedTargetForDetail.criterionThreshold ? (isAr ? 'تحقق ✓' : 'Passed ✓') : (isAr ? 'قيد التطور' : 'Developing')}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  </div>
+                )}
+
+                {/* Operational Definition */}
+                {selectedTargetForDetail.operationalDefinition && (
+                  <div className="p-3.5 rounded-2xl bg-white dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1">
+                    <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400">
+                      {isAr ? 'التعريف الإجرائي للهدف' : 'Operational Definition'}
+                    </h5>
+                    <p className="text-xs text-[#1F1B3A] dark:text-gray-200 leading-relaxed" dir="auto">
+                      {selectedTargetForDetail.operationalDefinition}
+                    </p>
+                  </div>
+                )}
+
+                {/* Contributing Clinical Sessions Feed */}
+                <div className="space-y-2 pt-1">
+                  <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400 flex items-center justify-between">
+                    <span>{isAr ? 'سجل نتائج الجلسات' : 'Recorded Session Results'}</span>
+                  </h5>
+
+                  {historyRows.length === 0 ? (
+                    <p className="p-3 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] text-[11px] text-[#6B6785]">
+                      {isAr ? 'لم تُسجَّل جلسات لهذا الهدف بعد.' : 'No sessions recorded for this goal yet.'}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {historyRows.map((cs) => (
+                        <div
+                          key={cs.id}
+                          className="p-3 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-[#1F1B3A] dark:text-white">
+                              {cs.therapistName}
+                            </span>
+                            <span className="font-mono font-bold text-xs text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950 px-2 py-0.5 rounded-md">
+                              {cs.scorePercent}%
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[10px] text-[#6B6785] dark:text-gray-400">
+                            <span>{cs.date} • {cs.source}</span>
+                            {cs.trialsRecorded && <span className="font-medium text-[#4F46E5]">{cs.trialsRecorded}</span>}
+                          </div>
+
+                          {cs.notes && (
+                            <p className="text-[11px] text-[#1F1B3A] dark:text-gray-300 italic">
+                              "{cs.notes}"
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Operational Definition */}
-              <div className="p-3.5 rounded-2xl bg-white dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1">
-                <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400">
-                  Operational Definition
-                </h5>
-                <p className="text-xs text-[#1F1B3A] dark:text-gray-200 leading-relaxed">
-                  {selectedTargetForDetail.operationalDefinition}
-                </p>
+              {/* Footer Buttons */}
+              <div className="p-3.5 border-t border-[#E8E2D9] dark:border-[#2F2952] flex items-center gap-2">
+                {!isServerMode && <button
+                  onClick={() => setShowAddTargetHomePractice(true)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0B7A70] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isAr ? 'تسجيل ملاحظة التدريب المنزلي' : 'Log Home Practice Observation'}</span>
+                </button>}
+
+                <button
+                  onClick={() => {
+                    setSelectedTargetForDetail(null);
+                    setActiveTab('Messages');
+                    setActiveContactId(targetThread);
+                  }}
+                  className={`${isServerMode ? 'flex-1' : ''} py-2.5 px-3.5 rounded-xl border border-[#E8E2D9] dark:border-gray-700 text-xs font-bold text-[#4F46E5] dark:text-indigo-400 hover:bg-gray-50`}
+                >
+                  {isAr ? 'مراسلة الأخصائي' : 'Message Specialist'}
+                </button>
               </div>
-
-              {/* Contributing Clinical Sessions Feed */}
-              <div className="space-y-2 pt-1">
-                <h5 className="font-bold uppercase tracking-wider text-[10px] text-[#6B6785] dark:text-gray-400 flex items-center justify-between">
-                  <span>How This Progress Was Recorded (Session History)</span>
-                  <span className="text-teal-700 dark:text-teal-400">Live Feeds</span>
-                </h5>
-
-                <div className="space-y-2">
-                  {(selectedTargetForDetail.contributingSessions || [
-                    { id: 'cs-1', date: 'Oct 10, 2026', therapistName: selectedTargetForDetail.therapistName || 'Therapist', scorePercent: selectedTargetForDetail.currentPerformance, notes: 'Targeted trial cycles with prompt fading.', trialsRecorded: '10 trials recorded', source: 'Clinic Session' }
-                  ]).map((cs) => (
-                    <div
-                      key={cs.id}
-                      className="p-3 rounded-2xl bg-[#FAF6F0] dark:bg-[#252044] border border-[#E8E2D9] dark:border-[#38325E] space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-[#1F1B3A] dark:text-white">
-                          {cs.therapistName}
-                        </span>
-                        <span className="font-mono font-bold text-xs text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950 px-2 py-0.5 rounded-md">
-                          {cs.scorePercent}%
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[10px] text-[#6B6785] dark:text-gray-400">
-                        <span>{cs.date} • {cs.source}</span>
-                        {cs.trialsRecorded && <span className="font-medium text-[#4F46E5]">{cs.trialsRecorded}</span>}
-                      </div>
-
-                      <p className="text-[11px] text-[#1F1B3A] dark:text-gray-300 italic">
-                        "{cs.notes}"
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Footer Buttons */}
-            <div className="p-3.5 border-t border-[#E8E2D9] dark:border-[#2F2952] flex items-center gap-2">
-              {!isServerMode && <button
-                onClick={() => setShowAddTargetHomePractice(true)}
-                className="flex-1 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0B7A70] text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Log Home Practice Observation</span>
-              </button>}
-
-              <button
-                onClick={() => {
-                  setSelectedTargetForDetail(null);
-                  setActiveTab('Messages');
-                  setActiveContactId('contact-slp');
-                }}
-                className="py-2.5 px-3.5 rounded-xl border border-[#E8E2D9] dark:border-gray-700 text-xs font-bold text-[#4F46E5] dark:text-indigo-400 hover:bg-gray-50"
-              >
-                Message Lead
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL 5: LOG HOME PRACTICE FOR SPECIFIC TARGET */}
-      {selectedTargetForDetail && showAddTargetHomePractice && (
+      {!isServerMode && selectedTargetForDetail && showAddTargetHomePractice && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#1F1B3A] rounded-3xl max-w-sm w-full p-5 shadow-float space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Parent Data Entry</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">{isAr ? 'إدخال بيانات ولي الأمر' : 'Parent Data Entry'}</span>
                 <h3 className="font-heading font-bold text-sm sm:text-base text-[#1F1B3A] dark:text-white">
-                  Log Trial for: {selectedTargetForDetail.name}
+                  {isAr ? 'تسجيل محاولة لهدف:' : 'Log Trial for:'} {selectedTargetForDetail.name}
                 </h3>
               </div>
               <button onClick={() => setShowAddTargetHomePractice(false)} className="text-gray-500">
@@ -2106,7 +2205,7 @@ export const ParentPortal: React.FC = () => {
             <div className="space-y-3 text-xs">
               <div>
                 <label className="font-bold text-[#6B6785] block mb-1">
-                  Observed Success Rate Today ({parentQuickPracticeScore}%)
+                  {isAr ? 'نسبة النجاح الملاحظة اليوم' : 'Observed Success Rate Today'} ({parentQuickPracticeScore}%)
                 </label>
                 <input
                   type="range"
@@ -2118,20 +2217,20 @@ export const ParentPortal: React.FC = () => {
                   className="w-full accent-[#0D9488]"
                 />
                 <div className="flex justify-between text-[10px] text-[#6B6785] mt-1 font-mono">
-                  <span>50% (Prompted)</span>
+                  <span>{isAr ? '50% (بمساعدة)' : '50% (Prompted)'}</span>
                   <span className="font-bold text-[#0D9488]">{parentQuickPracticeScore}%</span>
-                  <span>100% (Independent)</span>
+                  <span>{isAr ? '100% (مستقل)' : '100% (Independent)'}</span>
                 </div>
               </div>
 
               <div>
                 <label className="font-bold text-[#6B6785] block mb-1">
-                  Home Practice Routine Note:
+                  {isAr ? 'ملاحظة روتين التدريب المنزلي:' : 'Home Practice Routine Note:'}
                 </label>
                 <textarea
                   value={parentQuickPracticeNote}
                   onChange={(e) => setParentQuickPracticeNote(e.target.value)}
-                  placeholder="e.g. Practiced with snack choice board. Lama answered 'Where apple' independently on 4 out of 5 attempts!"
+                  placeholder={isAr ? 'مثال: تدرّبنا بلوحة اختيار الوجبة الخفيفة، وأجاب الطفل باستقلالية في 4 من 5 محاولات.' : "e.g. Practiced with snack choice board. Lama answered 'Where apple' independently on 4 out of 5 attempts!"}
                   rows={3}
                   className="w-full p-2.5 rounded-xl border border-[#E8E2D9] dark:border-gray-700 bg-[#FAF6F0] dark:bg-gray-800 text-[#1F1B3A] dark:text-white outline-hidden"
                 />
@@ -2148,12 +2247,12 @@ export const ParentPortal: React.FC = () => {
                 setShowAddTargetHomePractice(false);
                 setSelectedTargetForDetail(null);
                 triggerConfetti();
-                showNotification(`Home practice recorded! Target updated to ${parentQuickPracticeScore}% independent.`);
+                showNotification(isAr ? `تم تسجيل التدريب المنزلي! تحدّث الهدف إلى ${parentQuickPracticeScore}% باستقلالية.` : `Home practice recorded! Target updated to ${parentQuickPracticeScore}% independent.`);
               }}
               className="w-full py-3 rounded-2xl bg-[#0D9488] hover:bg-[#0B7A70] text-white font-bold text-xs shadow-warm flex items-center justify-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Submit & Sync with Clinical Team</span>
+              <span>{isAr ? 'إرسال ومزامنة مع الفريق الإكلينيكي' : 'Submit & Sync with Clinical Team'}</span>
             </button>
           </div>
         </div>

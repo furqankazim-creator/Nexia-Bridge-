@@ -8,7 +8,12 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "sa.nexiabridge.app"
+      "bundleIdentifier": "sa.nexiabridge.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take a photo to send in a chat with your child's care team.",
+        "NSPhotoLibraryUsageDescription": "Choose photos to send in a chat with your child's care team.",
+        "NSMicrophoneUsageDescription": "Record voice notes for your child's care team."
+      }
     },
     "android": {
       "package": "sa.nexiabridge.app",
@@ -18,10 +23,17 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-notifications"
+    ]
   }
 }

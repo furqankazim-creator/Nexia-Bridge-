@@ -22,7 +22,7 @@ export function inviteText(user, link, { centre = '', children = [], by = '' } =
   return [
     `Hello ${user.name},`,
     '',
-    `${by ? `${by} has` : 'You have been'} added you to Nexia Bridge as a ${ROLE_EN[user.role] ?? user.role}${user.title ? ` (${user.title})` : ''}${centre ? ` at ${centre}` : ''}.`,
+    `${by ? `${by} has added you` : 'You have been added'} to Nexia Bridge as a ${ROLE_EN[user.role] ?? user.role}${user.title ? ` (${user.title})` : ''}${centre ? ` at ${centre}` : ''}.`,
     kids ? `Children you will work with: ${kids}.` : '',
     '',
     `Choose your own password here (one-time link, valid ${INVITE_HOURS} hours):`,

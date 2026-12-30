@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { procedureName, measureName } from '../../data/planConfig';
 import { SessionPlanner } from '../therapy/SessionPlanner';
 import { SoapNoteCard } from '../common/SoapNoteCard';
+import { FamilyNoteField } from '../common/FamilyNoteField';
 import { SoapArchive } from '../common/SoapArchive';
 import { useBehaviorDatasheet } from '../../hooks/useBehaviorDatasheet';
 import { BehaviorDatasheetViews, DatasheetView } from './BehaviorDatasheetViews';
@@ -129,6 +130,7 @@ export const BehaviorPortal: React.FC = () => {
 
   // Notes state
   const [sessionNotes, setSessionNotes] = useState('');
+  const [familyNote, setFamilyNote] = useState('');
 
   const [noteChild, setNoteChild] = useState(activeChild.id);
   if (noteChild !== activeChild.id) {
@@ -153,6 +155,7 @@ export const BehaviorPortal: React.FC = () => {
     data: ds.buildData(),
     summary: ds.buildSummary(plan),
     notes,
+    ...(familyNote.trim() ? { familyNote: familyNote.trim() } : {}),
   });
 
   const handleSaveSession = () => {
@@ -170,6 +173,7 @@ export const BehaviorPortal: React.FC = () => {
       return;
     }
     saveSession(buildSessionPayload(sessionNotes));
+    setFamilyNote('');
 
     if ((summary.percentIndependent ?? 0) >= 90) {
       triggerConfetti();
@@ -335,6 +339,7 @@ Notes: ${sessionNotes}`;
       return;
     }
     saveSession(buildSessionPayload(`[SOAP NOTE]\nS: ${soapSubjective}\nO: ${soapObjective}\nA: ${soapAssessment}\nP: ${soapPlan}`));
+    setFamilyNote('');
 
     triggerConfetti();
     showNotification(
@@ -365,6 +370,7 @@ Notes: ${sessionNotes}`;
         onAutoDraft={handleAutoDraftSoap}
         isAutoDrafting={isAutoDrafting}
         onSaveNote={handleSaveSoapNote}
+        beforeSave={<FamilyNoteField value={familyNote} onChange={setFamilyNote} isAr={isAr} />}
       />
 
       {/* Action Bar for Clinical Export */}
@@ -613,6 +619,7 @@ Notes: ${sessionNotes}`;
             onEditPlan={() => setSessionSubView('plan')}
             onOpenReport={() => setShowReportModal(true)}
             onSave={handleSaveSession}
+            beforeSave={<FamilyNoteField value={familyNote} onChange={setFamilyNote} isAr={isAr} />}
             onAddMeasure={handleAddMeasure}
             notify={showNotification}
           />

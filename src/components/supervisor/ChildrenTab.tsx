@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { isArabicUi, tr, uiLocale } from '../../i18n/tr';
-import { ChevronDown, Plus } from 'lucide-react';
+import { ChevronDown, Plus, Search } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Child, Target } from '../../types';
 import { DISCIPLINE_LABEL, childOverview, isSoapNote, pendingGoals, returnedGoals, type ChildStatus } from '../../utils/org';
@@ -36,11 +36,23 @@ export const ChildrenTab: React.FC = () => {
   const [open, setOpen] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [rules, setRules] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | ChildStatus>('all');
+  const [query, setQuery] = useState('');
 
   const kidIds = useMemo(() => new Set(childrenList.map((c) => c.id)), [childrenList]);
   const mine = useMemo(() => targets.filter((t) => kidIds.has(t.childId)), [targets, kidIds]);
   const approved = mine.filter((t) => t.approvalStatus === 'approved');
   const overviews = useMemo(() => childrenList.map((c) => childOverview(c, targets, savedSessions)), [childrenList, targets, savedSessions]);
+  const q = query.trim().toLowerCase();
+  const visibleOverviews = useMemo(
+    () =>
+      overviews.filter(
+        (o) =>
+          (statusFilter === 'all' || o.status === statusFilter) &&
+          (!q || [o.child.name, o.child.preferredName, o.child.diagnosis, o.child.school, o.child.guardianName].some((v) => v && v.toLowerCase().includes(q)))
+      ),
+    [overviews, statusFilter, q]
+  );
   const avg = approved.length ? Math.round(approved.reduce((a, t) => a + t.currentPerformance, 0) / approved.length) : null;
 
   return (
@@ -59,9 +71,26 @@ export const ChildrenTab: React.FC = () => {
         )}
       </div>
 
+      {overviews.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap gap-2" aria-label={tr("Filter caseload")}>
+            {([['all', 'All'], ['needs_review', 'Needs review'], ['needs_support', 'Needs support'], ['on_track', 'On track']] as const).map(([key, label]) => (
+              <Chip key={key} on={statusFilter === key} onClick={() => setStatusFilter(key)}>{label}</Chip>
+            ))}
+          </div>
+          {overviews.length > 3 && (
+            <div className="relative max-w-md">
+              <Search className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-indigo-500" aria-hidden="true" />
+              <input aria-label={tr("Search caseload")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search child, diagnosis or school")} className={`${INPUT} ps-10`} dir="auto" />
+            </div>
+          )}
+        </div>
+      )}
+
       {overviews.length === 0 && <Empty>{tr("No children are assigned to you yet.")}</Empty>}
+      {overviews.length > 0 && visibleOverviews.length === 0 && <Empty>{tr("No cases match your search.")}</Empty>}
       <div className="space-y-4 md:space-y-0 md:grid md:grid-cols-2 md:gap-4 items-start">
-      {overviews.map((o) => {
+      {visibleOverviews.map((o) => {
         const st = STATUS[o.status];
         const isOpen = open === o.child.id;
         const health = o.goals.map((g) => ({ g, h: goalHealth(g, savedSessions, thresholds) }));

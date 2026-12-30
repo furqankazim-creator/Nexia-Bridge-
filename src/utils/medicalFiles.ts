@@ -55,9 +55,14 @@ const idb = async <T,>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDB
   }
 };
 
+/** The practice version keeps chat files in the same on-device store. */
+export const saveLocalBlob = async (id: string, blob: Blob): Promise<void> => { await idb('readwrite', (s) => s.put(blob, id)); };
+export const loadLocalBlob = (id: string): Promise<Blob | undefined> => idb<Blob | undefined>('readonly', (s) => s.get(id));
+export const removeLocalBlob = async (id: string): Promise<void> => { await idb('readwrite', (s) => s.delete(id)); };
+
 /* ---------- API ---------- */
 
-const serverError = async (res: Response): Promise<ApiError> => {
+export const serverError = async (res: Response): Promise<ApiError> => {
   const j = (await res.json().catch(() => ({}))) as { error?: string };
   return new ApiError(res.status, j.error || `Request failed (${res.status}).`);
 };

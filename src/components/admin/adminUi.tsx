@@ -1,13 +1,14 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { tr, uiLocale } from '../../i18n/tr';
 import { X, type LucideIcon } from 'lucide-react';
 import type { AdminUser, AuthUser, CenterType } from '../../api/client';
 
-export const CARD = 'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[1.25rem] p-4 shadow-card sm:p-5';
-export const BTN = 'min-h-10 px-3.5 py-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-semibold active:scale-95 transition disabled:opacity-50';
-export const BTN_GHOST = 'min-h-10 px-3.5 py-2 rounded-xl border-[1.5px] border-[#4F46E5] text-[#4F46E5] dark:text-indigo-300 text-sm font-semibold bg-white dark:bg-transparent active:scale-95 transition disabled:opacity-50';
-export const BTN_DANGER = 'min-h-10 px-3.5 py-2 rounded-xl border-[1.5px] border-rose-500 text-rose-600 text-sm font-semibold bg-white dark:bg-transparent active:scale-95 transition disabled:opacity-50';
-export const INPUT = 'w-full min-h-11 text-sm px-3.5 py-2.5 rounded-xl border border-[#E2E6EA] dark:border-[#38325E] bg-[#F8FAFC] dark:bg-[#252044] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20';
+export const CARD = 'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card';
+export const BTN = 'min-h-[42px] px-4 py-2 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-[0.98] transition disabled:opacity-50';
+export const BTN_GHOST = 'min-h-[42px] px-4 py-2 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold bg-white dark:bg-[#1B1833] hover:border-[#4F46E5]/50 hover:bg-[#EEF2FF]/60 dark:hover:bg-[#272252] active:scale-[0.98] transition disabled:opacity-50';
+export const BTN_DANGER = 'min-h-[42px] px-4 py-2 rounded-2xl border border-rose-200 dark:border-rose-900/70 text-rose-600 dark:text-rose-400 text-sm font-bold bg-rose-50/60 dark:bg-rose-950/30 hover:bg-rose-100/70 active:scale-[0.98] transition disabled:opacity-50';
+export const INPUT = 'w-full min-h-[44px] text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] text-[#17152B] dark:text-white outline-none transition focus:border-[#4F46E5] focus:bg-white dark:focus:bg-[#1B1833] focus:ring-2 focus:ring-[#4F46E5]/15';
 
 export const ROLE_LABEL: Record<AuthUser['role'], string> = {
   parent: 'Parent', admin: 'Administrator', supervisor: 'Supervisor', teacher: 'Special-education teacher',
@@ -35,18 +36,19 @@ export const Sheet: React.FC<{ title: string; ownWords?: boolean; onClose: () =>
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#14122B]/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-label={heading}>
+  const dialog = (
+    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#14122B]/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose} role="dialog" aria-modal="true" aria-label={heading}>
       <div onClick={(e) => e.stopPropagation()} className="flex max-h-[92%] w-full flex-col overflow-hidden rounded-t-[1.75rem] bg-white shadow-float animate-in slide-in-from-bottom-4 md:max-w-xl md:rounded-[1.75rem] dark:bg-[#1F1B3A]">
         <div aria-hidden="true" className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-gray-300 md:hidden dark:bg-[#38325E]" />
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E8E2D9] px-5 py-3 md:px-6 md:py-4 dark:border-[#38325E]">
           <h4 className="min-w-0 break-words font-heading text-lg font-bold tracking-tight md:text-xl">{heading}</h4>
           <button type="button" onClick={onClose} aria-label={tr("Close")} className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:bg-indigo-400/15 dark:text-indigo-200"><X className="h-5 w-5" /></button>
         </header>
-        <div className="no-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] md:px-6">{children}</div>
+        <div className="no-scrollbar min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:px-6">{children}</div>
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 
 /** The actions of a form inside a Sheet: they stay in reach at the bottom while the form scrolls. */
@@ -134,3 +136,7 @@ export const friendlyTime = (iso: string) => {
 };
 export const longDate = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(uiLocale('en-US'), { month: 'long', day: 'numeric', year: 'numeric' }); };
 export const monthYear = (ym: string) => { const d = new Date(`${ym}-01T00:00:00`); return Number.isNaN(d.getTime()) ? ym : d.toLocaleDateString(uiLocale('en-US'), { month: 'long', year: 'numeric' }); };
+
+export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Asia/Karachi', 'Asia/Kolkata', 'Europe/London', 'Europe/Paris', 'America/New_York', 'UTC'];
+/** 0 = Sunday, as the server counts days. */
+export const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

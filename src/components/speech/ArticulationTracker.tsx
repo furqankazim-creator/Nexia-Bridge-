@@ -4,9 +4,9 @@ import { useApp } from '../../context/AppContext';
 import type { ArticulationLevel, SoundPosition } from '../../types';
 import { LEVELS, POSITIONS, accuracyOf, accuracyTrend, articulationSummary, normalizeSound, totalOf } from '../../utils/articulation';
 
-const CARD = 'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3';
-const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]';
-const BTN = 'py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0B5F58] text-white text-sm font-bold active:scale-95 transition disabled:opacity-50';
+const CARD = 'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3';
+const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] outline-none focus:border-[#4F46E5] focus:bg-white transition';
+const BTN = 'py-2.5 px-4 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-95 transition disabled:opacity-50';
 const SOUNDS = ['p', 'b', 't', 'd', 'k', 'g', 'f', 'v', 's', 'z', 'sh', 'ch', 'l', 'r', 'th', 'ك', 'س', 'ر', 'ش'];
 const POS_AR: Record<SoundPosition, string> = { initial: 'بداية الكلمة', medial: 'وسط الكلمة', final: 'نهاية الكلمة' };
 const LEVEL_AR: Record<ArticulationLevel, string> = { isolation: 'منفرد', syllable: 'مقطع', word: 'كلمة', phrase: 'عبارة', sentence: 'جملة', conversation: 'محادثة' };
@@ -73,7 +73,7 @@ export const ArticulationTracker: React.FC<{ compact?: boolean; initialSound?: s
         </label>
         <div className="flex flex-wrap gap-1.5">
           {SOUNDS.map((s) => (
-            <button key={s} type="button" aria-pressed={normalizeSound(sound) === s} onClick={() => setSound(s)} className={`min-w-[40px] px-2.5 py-1.5 rounded-full text-sm border font-semibold ${normalizeSound(sound) === s ? 'bg-[#D9F0EA] border-[#0F766E] border-[1.5px] text-[#0B4F49]' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E]'}`}>/{s}/</button>
+            <button key={s} type="button" aria-pressed={normalizeSound(sound) === s} onClick={() => setSound(s)} className={`min-w-[40px] px-2.5 py-1.5 rounded-full text-sm border font-bold transition ${normalizeSound(sound) === s ? 'bg-[#4F46E5] border-[#4F46E5] text-white shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#17152B] dark:text-gray-200'}`}>/{s}/</button>
           ))}
         </div>
 
@@ -81,7 +81,7 @@ export const ArticulationTracker: React.FC<{ compact?: boolean; initialSound?: s
           <span className="text-xs font-bold block mb-1">{t('Where in the word', 'موضع الصوت في الكلمة')}</span>
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t('Position', 'الموضع')}>
             {POSITIONS.map((p) => (
-              <button key={p} type="button" role="radio" aria-checked={position === p} onClick={() => setPosition(p)} className={`py-2 rounded-xl text-xs font-bold border ${position === p ? 'bg-[#D9F0EA] border-[#0F766E] border-[1.5px] text-[#0B4F49]' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E]'}`}>{isAr ? POS_AR[p] : p}</button>
+              <button key={p} type="button" role="radio" aria-checked={position === p} onClick={() => setPosition(p)} className={`py-2 rounded-xl text-xs font-bold border transition ${position === p ? 'bg-[#4F46E5] border-[#4F46E5] text-white shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#B9B5D6]'}`}>{isAr ? POS_AR[p] : p}</button>
             ))}
           </div>
         </div>
@@ -131,8 +131,8 @@ export const ArticulationTracker: React.FC<{ compact?: boolean; initialSound?: s
           <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto overflow-visible" role="img" aria-label={`/${chosen}/ ${t('accuracy over time', 'الدقة عبر الوقت')}`} data-testid="artic-chart">
             {[0, 50, 100].map((v) => (<g key={v}><line x1={L} x2={W - 10} y1={y(v)} y2={y(v)} stroke="#E8E2D9" strokeDasharray="3 3" /><text x={L - 4} y={y(v) + 3} fontSize="9" fill="#6B6785" textAnchor="end">{v}%</text></g>))}
             <line x1={L} x2={W - 10} y1={y(80)} y2={y(80)} stroke="#FF6B57" strokeWidth="1.5" strokeDasharray="4 4" />
-            {trend.length > 1 && <polyline fill="none" stroke="#0F766E" strokeWidth="2.5" points={trend.map((p, i) => `${x(i)},${y(p.accuracy)}`).join(' ')} />}
-            {trend.map((p, i) => (<g key={i}><circle cx={x(i)} cy={y(p.accuracy)} r="4.5" fill="#0F766E" stroke="#fff" strokeWidth="2" /><text x={x(i)} y={y(p.accuracy) - 8} fontSize="9" textAnchor="middle" fill="#1F1B3A">{p.accuracy}%</text></g>))}
+            {trend.length > 1 && <polyline fill="none" stroke="#4F46E5" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" points={trend.map((p, i) => `${x(i)},${y(p.accuracy)}`).join(' ')} />}
+            {trend.map((p, i) => (<g key={i}><circle cx={x(i)} cy={y(p.accuracy)} r="4.5" fill="#4F46E5" stroke="#fff" strokeWidth="2" /><text x={x(i)} y={y(p.accuracy) - 8} fontSize="9" fontWeight="bold" textAnchor="middle" fill="#17152B">{p.accuracy}%</text></g>))}
           </svg>
         </section>
       )}

@@ -7,10 +7,10 @@ import { DICTATION_LANGS, useVoiceDictation } from '../../hooks/useVoiceDictatio
 import { downscaleImage } from '../../utils/image';
 import { SENTENCE_LIBRARY, sentenceMatches, sentenceStats, shuffleWords, tokenize } from '../../utils/sentence';
 
-const CARD = 'bg-white dark:bg-[#1F1B3A] border border-[#E8E2D9] dark:border-[#38325E] rounded-[20px] p-5 shadow-card space-y-3';
-const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#DCE3E1] dark:border-[#38325E] bg-white dark:bg-transparent outline-none focus:border-[#0F766E]';
-const BTN = 'py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#0B5F58] text-white text-sm font-bold active:scale-95 transition disabled:opacity-50';
-const BTN_GHOST = 'py-2.5 px-4 rounded-xl border-[1.5px] border-[#0F766E] text-[#0F766E] dark:text-teal-300 dark:border-teal-700 text-sm font-semibold bg-white dark:bg-transparent hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition disabled:opacity-50';
+const CARD = 'bg-white dark:bg-[#1B1833] border border-[#EAE5DC] dark:border-[#2E294D] rounded-[22px] p-4 sm:p-5 shadow-card space-y-3';
+const INPUT = 'w-full text-sm px-3.5 py-2.5 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] bg-[#FAF8F5] dark:bg-[#231F3D] outline-none focus:border-[#4F46E5] focus:bg-white transition';
+const BTN = 'py-2.5 px-4 rounded-2xl bg-[#4F46E5] hover:bg-[#4338CA] text-white text-sm font-bold shadow-xs active:scale-95 transition disabled:opacity-50';
+const BTN_GHOST = 'py-2.5 px-4 rounded-2xl border border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] text-sm font-bold bg-white dark:bg-[#1B1833] hover:border-[#4F46E5]/50 active:scale-95 transition disabled:opacity-50';
 
 const TaskCard: React.FC<{ task: SentenceTask; isAr: boolean }> = ({ task, isAr }) => {
   const { addSentenceAttempt, deleteSentenceTask } = useApp();
@@ -49,12 +49,12 @@ const TaskCard: React.FC<{ task: SentenceTask; isAr: boolean }> = ({ task, isAr 
     <article className={CARD} data-testid="sentence-task">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#0F766E]">{stats.targetWords} {t('words', 'كلمات')}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#4F46E5] dark:text-[#A5B4FC]">{stats.targetWords} {t('words', 'كلمات')}</p>
           <h3 className="font-heading font-bold text-lg text-[#0F2A27] dark:text-white" dir="auto">{task.target}</h3>
         </div>
         <span className="text-xs text-[#5C706C] text-end shrink-0">
           {stats.attempts === 0 ? t('No attempts', 'لا محاولات') : `${stats.independent}/${stats.attempts} ${t('independent', 'مستقل')}`}
-          {stats.independentPercent !== null && <b className="block text-sm text-[#0F766E]">{stats.independentPercent}%</b>}
+          {stats.independentPercent !== null && <b className="block text-sm text-[#4F46E5] dark:text-[#A5B4FC] tabular-nums">{stats.independentPercent}%</b>}
         </span>
       </div>
 
@@ -65,7 +65,7 @@ const TaskCard: React.FC<{ task: SentenceTask; isAr: boolean }> = ({ task, isAr 
         <div className="flex flex-wrap gap-2 min-h-[44px] p-2 rounded-2xl bg-[#F4EEE6] dark:bg-[#252044]" aria-label={t('Built sentence', 'الجملة المبنية')} dir="auto">
           {picked.length === 0 && <span className="text-xs text-[#5C706C] self-center">{t('The sentence appears here', 'تظهر الجملة هنا')}</span>}
           {picked.map((wi, pos) => (
-            <button key={pos} type="button" onClick={() => setPicked((p) => p.filter((_, i) => i !== pos))} className="px-3 py-1.5 rounded-full bg-[#D9F0EA] border-[1.5px] border-[#0F766E] text-sm font-bold text-[#0B4F49]" aria-label={`${t('Remove', 'إزالة')} ${words[wi]}`}>{words[wi]}</button>
+            <button key={pos} type="button" onClick={() => setPicked((p) => p.filter((_, i) => i !== pos))} className="px-3 py-1.5 rounded-full bg-[#EEF2FF] border border-[#4F46E5] text-sm font-bold text-[#4338CA] dark:bg-[#272252] dark:text-[#A5B4FC]" aria-label={`${t('Remove', 'إزالة')} ${words[wi]}`}>{words[wi]}</button>
           ))}
         </div>
         <div className="flex flex-wrap gap-2 mt-2" dir="auto">
@@ -84,7 +84,7 @@ const TaskCard: React.FC<{ task: SentenceTask; isAr: boolean }> = ({ task, isAr 
             disabled={!voice.hasSpeechSupport}
             onClick={() => (listening ? voice.stopDictation() : voice.startDictation(`sent-${task.id}`, '', setTyped))}
             aria-label={listening ? t('Stop listening', 'إيقاف الاستماع') : t('Listen', 'استمع')}
-            className={`px-3.5 rounded-2xl border-[1.5px] flex items-center gap-1.5 text-sm font-bold shrink-0 disabled:opacity-40 ${listening ? 'bg-rose-600 border-rose-700 text-white animate-pulse' : 'border-[#0F766E] text-[#0F766E] dark:text-teal-300'}`}
+            className={`px-3.5 rounded-2xl border flex items-center gap-1.5 text-sm font-bold shrink-0 disabled:opacity-40 ${listening ? 'bg-rose-600 border-rose-700 text-white animate-pulse' : 'border-[#EAE5DC] dark:border-[#2E294D] text-[#4F46E5] dark:text-[#A5B4FC] bg-white dark:bg-[#1B1833]'}`}
           >
             {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
             {listening ? t('Stop', 'إيقاف') : t('Listen', 'استمع')}
@@ -104,7 +104,7 @@ const TaskCard: React.FC<{ task: SentenceTask; isAr: boolean }> = ({ task, isAr 
         <p className="text-xs font-bold mb-1.5">{t('Support given', 'الدعم المقدَّم')}</p>
         <div className="flex flex-wrap gap-1.5">
           {PROMPT_LEVELS.map((p) => (
-            <button key={p} type="button" aria-pressed={level === p} onClick={() => setLevel(p)} className={`px-3 py-1.5 rounded-full text-xs border ${level === p ? 'bg-[#D9F0EA] border-[#0F766E] text-[#0B4F49] font-bold border-[1.5px]' : 'bg-white dark:bg-transparent border-[#DCE3E1] dark:border-[#38325E]'}`}>{level === p && '✓ '}{p}</button>
+            <button key={p} type="button" aria-pressed={level === p} onClick={() => setLevel(p)} className={`px-3 py-1.5 rounded-full text-xs border transition ${level === p ? 'bg-[#4F46E5] border-[#4F46E5] text-white font-bold shadow-xs' : 'bg-[#FAF8F5] dark:bg-[#231F3D] border-[#EAE5DC] dark:border-[#2E294D] text-[#5C5975] dark:text-[#B9B5D6]'}`}>{level === p && '✓ '}{p}</button>
           ))}
         </div>
       </div>

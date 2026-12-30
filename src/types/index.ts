@@ -168,11 +168,26 @@ export interface AuditEvent {
 }
 
 export interface MessageAttachment {
-  kind: 'image' | 'audio';
-  /** data: URL */
-  src: string;
+  /** image: a photo; audio: a voice note; file: a document (PDF, Word, Excel, PowerPoint). */
+  kind: 'image' | 'audio' | 'file';
+  /** data: URL, for a small photo or voice note carried inside the message. */
+  src?: string;
+  /** A photo or document stored apart (on the server, or on this device in the practice version). */
+  fileId?: string;
+  name?: string;
+  mime?: string;
+  size?: number;
   /** Length of a voice note, in seconds. */
   seconds?: number;
+}
+
+/** The message a reply answers, as quoted above the reply. */
+export interface MessageQuote {
+  id: string;
+  senderName: string;
+  text: string;
+  kind?: MessageAttachment['kind'];
+  name?: string;
 }
 
 export interface MessageItem {
@@ -188,6 +203,10 @@ export interface MessageItem {
   at?: string;
   /** A photo or a voice note sent with (or instead of) text. Stored inline, kept small. */
   attachment?: MessageAttachment;
+  /** The message this one answers. */
+  replyTo?: MessageQuote;
+  /** Deleted for everyone by its sender: shown as a grey line, without its words or file. */
+  unsent?: boolean;
   goalTag?: string;
   isParent: boolean;
   /** "staff" messages are only visible to the clinical team, never to parents. */
@@ -224,6 +243,11 @@ export interface AppNotification {
   at?: string;
   /** For a message: the chat to open. */
   contactId?: string;
+  /** Arabic wording, when the server wrote the notification. */
+  titleAr?: string;
+  descriptionAr?: string;
+  /** The child it is about, so opening it shows that child. */
+  childId?: string;
 }
 
 /** Therapist roles that plan sessions and fill datasheets. */
@@ -322,6 +346,8 @@ export interface SavedSession {
     taskAnalysisPercent?: number | null;
   };
   notes: string;
+  /** Plain-words note the therapist writes for the family (what we worked on, what to practise). The SOAP note stays private. */
+  familyNote?: string;
   /** A supervisor's decision on this session. A missing review means it is still waiting. */
   review?: {
     status: 'signed' | 'changes' | 'retrain';
@@ -400,6 +426,25 @@ export interface HomeTask {
   parentNote: string;
   /** When the therapist assigned it (ISO). Older tasks do not have it. */
   createdAt?: string;
+}
+
+/** How a home-practice attempt went, in the parent's words. */
+export type PracticeRating = 'independent' | 'help' | 'not_yet';
+
+/** One day's home practice on one task: id is "taskId:yyyy-mm-dd". The parent writes it; the therapist may reply. */
+export interface HomePracticeLog {
+  id: string;
+  childId: string;
+  taskId: string;
+  date: string; // yyyy-mm-dd, the parent's local day
+  rating: PracticeRating;
+  note: string;
+  /** A small JPEG as a data URL (optional). */
+  photo?: string;
+  by?: string;
+  at?: string;
+  updatedAt?: string;
+  reply?: { text: string; by: string; role?: string; at: string };
 }
 
 /* ---------- Speech therapist records ---------- */
